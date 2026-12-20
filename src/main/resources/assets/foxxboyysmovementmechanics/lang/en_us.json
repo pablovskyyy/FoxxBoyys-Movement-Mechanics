@@ -1,0 +1,13 @@
+{
+  "itemGroup.foxxboyysmovementmechanics": "Example Mod Tab",
+  "block.foxxboyysmovementmechanics.example_block": "Example Block",
+  "item.foxxboyysmovementmechanics.example_item": "Example Item",
+
+  "foxxboyysmovementmechanics.configuration.title": "FoxxBoyy's Movement Mechanics Configs",
+  "foxxboyysmovementmechanics.configuration.section.foxxboyysmovementmechanics.common.toml": "FoxxBoyy's Movement Mechanics Configs",
+  "foxxboyysmovementmechanics.configuration.section.foxxboyysmovementmechanics.common.toml.title": "FoxxBoyy's Movement Mechanics Configs",
+  "foxxboyysmovementmechanics.configuration.items": "Item List",
+  "foxxboyysmovementmechanics.configuration.logDirtBlock": "Log Dirt Block",
+  "foxxboyysmovementmechanics.configuration.magicNumberIntroduction": "Magic Number Text",
+  "foxxboyysmovementmechanics.configuration.magicNumber": "Magic Number"
+}
