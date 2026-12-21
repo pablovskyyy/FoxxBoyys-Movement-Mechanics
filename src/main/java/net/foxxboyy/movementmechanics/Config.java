@@ -155,6 +155,9 @@ public class Config {
     public static final DoubleSetting LEDGE_STEP_HEIGHT;
     public static final DoubleSetting GRAPPLE_ELYTRA_BOOST;
     public static final DoubleSetting GRAPPLE_ELYTRA_MAX_SPEED;
+    public static final IntSetting SLIDE_BOOST_COOLDOWN_TICKS;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> GRAPPLE_NO_HOOK_BLOCKS;
+    public static final DoubleSetting GRAPPLE_NO_HOOK_SEARCH_RADIUS;
     public static final ModConfigSpec SPEC;
 
     static {
@@ -208,6 +211,10 @@ public class Config {
                 "Flat speed (blocks per tick) added when the slide starts. Karlson's crouch kick is a fixed push "
                         + "(400 N for one physics step), not a multiplier: 0.36 here = Karlson scaled to Minecraft",
                 0.0, 2.0, 0.36);
+
+        SLIDE_BOOST_COOLDOWN_TICKS = num("slideBoostCooldownTicks",
+                "Ticks after a slide ends before a new slide gets the start boost again (20 ticks = 1 second)",
+                0, 200, 20);
 
         SLIDE_DECEL = dbl("slideDecel",
                 "Flat speed (blocks per tick) lost every tick while sliding on the ground. Karlson's slide "
@@ -499,6 +506,18 @@ public class Config {
         GRAPPLE_ELYTRA_MAX_SPEED = dbl("elytraGrappleMaxSpeed",
                 "The elytra boost stops at this speed (blocks per tick). Dives can still go faster",
                 0.5, 4.0, 2.5);
+
+        GRAPPLE_NO_HOOK_BLOCKS = BUILDER
+                .comment("Blocks the hook can't attach to, as block ids (\"modid:block_name\"). Aiming at one "
+                        + "moves the hook to the nearest block it can attach to. Empty list = off")
+                .defineListAllowEmpty("noHookBlocks",
+                        List.of("minecraft:slime_block", "minecraft:honey_block"),
+                        () -> "minecraft:slime_block",
+                        entry -> entry instanceof String id && ResourceLocation.tryParse(id) != null);
+
+        GRAPPLE_NO_HOOK_SEARCH_RADIUS = dbl("noHookSearchRadius",
+                "How far (blocks) from the aimed point on a noHookBlocks block to look for a block to hook instead",
+                0.0, 8.0, 4.0);
 
         BUILDER.pop();
 

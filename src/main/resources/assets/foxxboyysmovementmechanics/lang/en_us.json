@@ -144,5 +144,8 @@
   "foxxboyysmovementmechanics.configuration.shakeStartSpeed": "Camera Shake Minimum Speed",
   "foxxboyysmovementmechanics.configuration.explosionShakeStrength": "Explosion Shake Strength",
   "foxxboyysmovementmechanics.configuration.explosionShakeRange": "Explosion Shake Range",
-  "foxxboyysmovementmechanics.configuration.shakeFullSpeed": "Camera Shake Maximum Speed"
+  "foxxboyysmovementmechanics.configuration.shakeFullSpeed": "Camera Shake Maximum Speed",
+  "foxxboyysmovementmechanics.configuration.slideBoostCooldownTicks": "Slide Boost Cooldown Ticks",
+  "foxxboyysmovementmechanics.configuration.noHookBlocks": "Unhookable Blocks",
+  "foxxboyysmovementmechanics.configuration.noHookSearchRadius": "Unhookable Redirect Radius"
 }

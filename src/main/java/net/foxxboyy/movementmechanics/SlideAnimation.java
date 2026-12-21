@@ -56,6 +56,11 @@ public class SlideAnimation {
         float swingProgress;
         float swayForward;   // smoothed speed relative to the body, blocks per tick
         float swayRight;
+        float pitch;         // radians, + leans forward
+        float pitchRate;     // radians per second
+        float flipFrom;
+        float flipTime = -1.0F; // -1 = not flipping
+        boolean wasOnRope;
     }
 
     private static final Map<Integer, State> STATES = new HashMap<>();
@@ -98,12 +103,82 @@ public class SlideAnimation {
         float follow = 1.0F - (float) Math.exp(-SWAY_SMOOTHING * seconds);
         state.swayForward = Mth.lerp(follow, state.swayForward, forward);
         state.swayRight = Mth.lerp(follow, state.swayRight, right);
+        updatePitch(player, state, seconds, hooked, onRope);
         return state;
     }
 
     // ---------------------------------------------------------------- grapple and katana
 
     private static final float SWAY_SMOOTHING = 8.0F; // higher = legs react faster
+
+    private static final float FLIP_SECONDS = 0.6F;
+    private static final float FLIP_MIN_RATE = 0.8F;  // how fast you must be rotating backwards
+    private static final float MAX_PITCH = 2.8F;
+
+    private static void updatePitch(Player player, State state, float seconds, boolean hooked, boolean onRope) {
+        if (seconds <= 0.0F) {
+            return;
+        }
+        // Not drawn for a while (such as in first person): don't play anything stale
+        if (seconds > 0.25F) {
+            state.pitch = 0.0F;
+            state.pitchRate = 0.0F;
+            state.flipTime = -1.0F;
+            state.wasOnRope = false;
+        }
+        if (state.wasOnRope && !hooked && !player.onGround() && state.pitchRate < -FLIP_MIN_RATE) {
+            state.flipFrom = state.pitch;
+            state.flipTime = 0.0F;
+        }
+        state.wasOnRope = onRope;
+
+        if (state.flipTime >= 0.0F) {
+            state.flipTime += seconds / FLIP_SECONDS;
+            boolean cancelled = hooked || player.onGround() || player.isInWater() || isSliding(player);
+            if (cancelled || state.flipTime >= 1.0F) {
+                state.pitch = cancelled ? Mth.wrapDegrees(flipPitch(state) * Mth.RAD_TO_DEG) * Mth.DEG_TO_RAD : 0.0F;
+                state.flipTime = -1.0F;
+                state.pitchRate = 0.0F;
+            }
+            return;
+        }
+
+        float target = 0.0F;
+        Vec3 end = onRope ? GrappleClient.ropeEnd(player, 1.0F) : null;
+        if (end != null) {
+            Vec3 rope = end.subtract(player.position().add(0.0, HIP_HEIGHT, 0.0));
+            float yaw = player.yBodyRot * Mth.DEG_TO_RAD;
+            double forward = rope.x * -Mth.sin(yaw) + rope.z * Mth.cos(yaw);
+            target = Mth.clamp((float) Mth.atan2(forward, rope.y), -MAX_PITCH, MAX_PITCH);
+        }
+        float before = state.pitch;
+        state.pitch = Mth.lerp(1.0F - (float) Math.exp(-10.0F * seconds), before, target);
+        if (onRope) {
+            float rate = (state.pitch - before) / seconds;
+            state.pitchRate = Mth.lerp(1.0F - (float) Math.exp(-12.0F * seconds), state.pitchRate, rate);
+        }
+    }
+
+    private static float flipPitch(State state) {
+        float t = Mth.clamp(state.flipTime, 0.0F, 1.0F);
+        t = t * t * (3.0F - 2.0F * t);
+        return Mth.lerp(t, state.flipFrom, -Mth.TWO_PI); // backwards, ending upright
+    }
+
+    /** 0 to 1: how tightly to hold the flip pose. */
+    public static float flipTuck(Player player) {
+        State state = update(player);
+        if (state.flipTime < 0.0F) {
+            return 0.0F;
+        }
+        return Mth.clamp(Math.min(state.flipTime * 8.0F, (1.0F - state.flipTime) * 5.0F), 0.0F, 1.0F);
+    }
+
+    /** Whole-body rotation from swinging or flipping, in radians. */
+    public static float bodyPitch(Player player) {
+        State state = update(player);
+        return state.flipTime >= 0.0F ? flipPitch(state) : state.pitch;
+    }
 
     public static float swayForward(Player player) {
         return update(player).swayForward;
@@ -228,6 +303,16 @@ public class SlideAnimation {
         event.getPoseStack().pushPose();
         float blend = blend(player);
         float wall = wallBlend(player);
+        float pitch = bodyPitch(player);
+        if (Math.abs(pitch) > 0.001F && blend <= 0.0F) {
+            float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
+            // Swing and flip around the hips
+            event.getPoseStack().translate(0.0F, HIP_HEIGHT, 0.0F);
+            event.getPoseStack().mulPose(Axis.YP.rotationDegrees(-yaw));
+            event.getPoseStack().mulPose(Axis.XP.rotation(pitch));
+            event.getPoseStack().mulPose(Axis.YP.rotationDegrees(yaw));
+            event.getPoseStack().translate(0.0F, -HIP_HEIGHT, 0.0F);
+        }
         if (wall > 0.0F && blend <= 0.0F) {
             float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
             // Tilt away from the wall, around the hips

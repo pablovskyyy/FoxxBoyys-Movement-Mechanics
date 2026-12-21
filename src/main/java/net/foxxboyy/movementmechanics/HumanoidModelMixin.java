@@ -60,6 +60,7 @@ public class HumanoidModelMixin {
         float mirror = rightHanded ? 1.0F : -1.0F;
 
         swingPose(player, mainArm, offArm, mirror, age);
+        flipPose(player);
         aimAtRope(player, mainArm, age);
         if (SlideAnimation.holdingKatana(player)) {
             slashPose(player, mainArm, offArm, mirror, age);
@@ -92,6 +93,19 @@ public class HumanoidModelMixin {
         pose(leftLeg, swing, back - 0.08F - kick, 0.0F, leftZ - 0.06F);
     }
 
+    /** Holds both legs together during a flip, so the vanilla walk cycle can't fight the rotation. */
+    @Unique
+    private void flipPose(Player player) {
+        float tuck = SlideAnimation.flipTuck(player);
+        if (tuck <= 0.0F) {
+            return;
+        }
+        pose(rightLeg, tuck, -1.2F, 0.0F, 0.05F);
+        pose(leftLeg, tuck, -1.2F, 0.0F, -0.05F);
+        pose(rightArm, tuck, -0.9F, 0.0F, 0.25F);
+        pose(leftArm, tuck, -0.9F, 0.0F, -0.25F);
+    }
+
     /** Points the main arm down the rope, wherever it goes. */
     @Unique
     private void aimAtRope(Player player, ModelPart arm, float age) {
@@ -108,13 +122,16 @@ public class HumanoidModelMixin {
         float y = (float) -dir.y;
         float z = (float) (dir.x * Mth.sin(yaw) - dir.z * Mth.cos(yaw));
 
+        // The body is already rotated, so take that rotation back out of the rope direction
+        float body = SlideAnimation.bodyPitch(player);
+        float forward = -z;
+        float up = -y;
+        z = -(forward * Mth.cos(body) - up * Mth.sin(body));
+        y = -(forward * Mth.sin(body) + up * Mth.cos(body));
+        z = Math.min(z, 0.0F); // never reach behind the back
+
         float pitch = -(float) Math.acos(Mth.clamp(y, -1.0F, 1.0F));
         float turn = (float) Mth.atan2(-x, -z);
-        // For points below and behind, swing the arm back instead of twisting it around
-        if (y > 0.0F && Math.abs(turn) > Mth.HALF_PI) {
-            pitch = -pitch;
-            turn -= Math.signum(turn) * Mth.PI;
-        }
         arm.xRot = pitch;
         arm.yRot = turn;
         arm.zRot = 0.0F;

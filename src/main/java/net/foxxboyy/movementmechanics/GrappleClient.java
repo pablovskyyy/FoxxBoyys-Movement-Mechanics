@@ -399,7 +399,7 @@ public class GrappleClient {
                 attach(player, pendingTarget);
             }
         } else {
-            preview = findTarget(player);
+            // preview is updated every frame, so this is the spot the player was looking at
             if (useDown && !previousUseDown && preview != null) {
                 Vec3 p = preview.isEntity() ? entityAnchor(preview.entity())
                         : SableCompat.toWorld(player.level(), preview.point());
@@ -428,32 +428,32 @@ public class GrappleClient {
         GrappleSwapPacket.send(toSword, currentSpeed(player));
     }
 
-    // ------------------------------------------------- aim dot smoothing
+    // ------------------------------------------------- per-frame aiming
 
-    private static Vec3 dotDisplay = null;
-    private static boolean dotDisplayIsEntity = false;
-    private static long dotLastMs = 0L;
-
-    private static Vec3 smoothedDotPoint(float entityPartial) {
-        long now = System.currentTimeMillis();
-        float dt = dotLastMs == 0L ? 0.0F : Mth.clamp((now - dotLastMs) / 1000.0F, 0.0F, 0.1F);
-        dotLastMs = now;
-
-        boolean isEntity = preview.isMarked();
-        Level level = Minecraft.getInstance().level;
-        Vec3 target = preview.isEntity()
-                ? entityAnchor(preview.entity(), entityPartial)
-                : SableCompat.toRender(level, preview.point(), entityPartial);
-        isEntity |= !preview.isEntity() && SableCompat.onSubLevel(level, preview.point());
-
-        if (dotDisplay == null || isEntity || dotDisplayIsEntity || dotDisplay.distanceToSqr(target) > 32.0 * 32.0) {
-            dotDisplay = target;
-        } else {
-            double rate = clientConfigLoaded() ? ClientConfig.DOT_SMOOTH_RATE.get() : 22.0;
-            dotDisplay = dotDisplay.lerp(target, 1.0 - Math.exp(-rate * dt));
+    private static void updatePreview(Minecraft mc, LocalPlayer player, Camera camera, float partial) {
+        if (hooked || pendingHook) {
+            return;
         }
-        dotDisplayIsEntity = isEntity;
-        return dotDisplay;
+        if (!configLoaded() || !Config.GRAPPLE_ENABLED.get() || !holdingHook(player)) {
+            preview = null;
+            return;
+        }
+
+        boolean firstPerson = mc.options.getCameraType().isFirstPerson();
+        Vec3 eye = firstPerson ? camera.getPosition() : player.getEyePosition(partial);
+        Vec3 look = firstPerson ? new Vec3(camera.getLookVector()) : player.getViewVector(partial);
+
+        // A moving sub level is drawn slightly off from where its blocks are for raycasts,
+        // so shift the ray by that difference to hit what is on screen
+        Level level = player.level();
+        var hit = level.clip(new ClipContext(eye, eye.add(look.scale(effectiveRange())),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+        if (hit.getType() == HitResult.Type.BLOCK && SableCompat.onSubLevel(level, hit.getLocation())) {
+            Vec3 drawn = SableCompat.toRender(level, hit.getLocation(), partial);
+            eye = eye.subtract(drawn.subtract(SableCompat.toWorld(level, hit.getLocation())));
+        }
+
+        preview = findTarget(player, eye, look);
     }
 
     // ------------------------------------------------- mob indicator animation
@@ -864,10 +864,8 @@ public class GrappleClient {
 
     // --------------------------------------------------------------- targeting
 
-    private static Target findTarget(LocalPlayer player) {
+    private static Target findTarget(LocalPlayer player, Vec3 eye, Vec3 look) {
         Level level = player.level();
-        Vec3 eye = player.getEyePosition();
-        Vec3 look = player.getLookAngle().normalize();
         double range = effectiveRange();
         double rangeSq = range * range;
         boolean aimingDown = look.y < AIMING_DOWN_THRESHOLD;
@@ -894,6 +892,10 @@ public class GrappleClient {
         }
 
         if (blockHit.getType() == HitResult.Type.BLOCK) {
+            if (isNoHookBlock(level.getBlockState(blockHit.getBlockPos()))) {
+                lockedPreview = nearestHookable(level, player, eye, blockHit.getLocation(), range);
+                return lockedPreview != null ? pointTarget(player, lockedPreview) : null;
+            }
             lockedPreview = blockHit.getLocation();
             return pointTarget(player, lockedPreview);
         }
@@ -1015,6 +1017,66 @@ public class GrappleClient {
         return best;
     }
 
+    private static final Map<Block, Boolean> NO_HOOK_CACHE = new HashMap<>();
+    private static List<?> noHookListCached = null;
+
+    private static boolean isNoHookBlock(BlockState state) {
+        List<?> ids = Config.GRAPPLE_NO_HOOK_BLOCKS.get();
+        if (ids != noHookListCached) {   // config reloaded
+            noHookListCached = ids;
+            NO_HOOK_CACHE.clear();
+        }
+        return NO_HOOK_CACHE.computeIfAbsent(state.getBlock(),
+                block -> ids.contains(BuiltInRegistries.BLOCK.getKey(block).toString()));
+    }
+
+    /** The visible spot on a hookable block closest to where the player aimed, or null. */
+    private static Vec3 nearestHookable(Level level, LocalPlayer player, Vec3 eye, Vec3 aimed, double range) {
+        double radius = Config.GRAPPLE_NO_HOOK_SEARCH_RADIUS.get();
+        int reach = (int) Math.ceil(radius);
+        BlockPos origin = BlockPos.containing(aimed);
+        Vec3 best = null;
+        double bestDistSq = radius * radius;
+
+        for (BlockPos pos : BlockPos.betweenClosed(
+                origin.offset(-reach, -reach, -reach), origin.offset(reach, reach, reach))) {
+            BlockState state = level.getBlockState(pos);
+            if (state.isAir() || isNoHookBlock(state)) {
+                continue;
+            }
+
+            for (AABB local : state.getCollisionShape(level, pos).toAabbs()) {
+                AABB box = local.move(pos);
+                // Aim a little inside the block, so the hook doesn't land on the edge of a slime block
+                Vec3 inside = new Vec3(
+                        insideRange(aimed.x, box.minX, box.maxX),
+                        insideRange(aimed.y, box.minY, box.maxY),
+                        insideRange(aimed.z, box.minZ, box.maxZ));
+                double distSq = inside.distanceToSqr(aimed);
+                if (distSq >= bestDistSq) {
+                    continue;
+                }
+
+                var seen = level.clip(new ClipContext(
+                        eye, inside, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+                if (seen.getType() != HitResult.Type.BLOCK || !seen.getBlockPos().equals(pos)
+                        || SableCompat.toWorld(level, seen.getLocation()).distanceToSqr(eye) > range * range) {
+                    continue;
+                }
+
+                bestDistSq = distSq;
+                best = seen.getLocation();
+            }
+        }
+
+        return best;
+    }
+
+    private static double insideRange(double value, double min, double max) {
+        double inset = Math.min(0.1, (max - min) * 0.5);
+        return Mth.clamp(value, min + inset, max - inset);
+    }
+
     private static boolean isSnapBlock(Level level, BlockPos pos) {
         BlockState state = level.getBlockState(pos);
         if (state.isAir()
@@ -1110,7 +1172,7 @@ public class GrappleClient {
                 for (int dz = -reach; dz <= reach; dz++) {
                     pos.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
                     BlockState state = level.getBlockState(pos);
-                    if (state.isAir()) {
+                    if (state.isAir() || isNoHookBlock(state)) {
                         continue;
                     }
 
@@ -1252,59 +1314,53 @@ public class GrappleClient {
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float entityPartial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
 
+        updatePreview(mc, player, camera, entityPartial);
+
         Target targeted = hooked
                 ? (hookedEntity != null || hookedBlock != null ? new Target(anchorRaw, hookedEntity, hookedBlock) : null)
                 : (preview != null && preview.isMarked() ? preview : null);
-
-        if (hooked || preview == null) {
-            dotDisplay = null;
-        }
 
         boolean indicatorEnabled = !clientConfigLoaded() || ClientConfig.MOB_INDICATOR_ENABLED.get();
         updateMobIndicator(indicatorEnabled ? targeted : null);
         boolean showIndicator = indicatorEnabled && mark != null && markAlpha > 0.0F;
 
-        if (hooked || showIndicator || !REMOTE_ROPES.isEmpty()) {
-            PoseStack poseStack = event.getPoseStack();
-            MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
-            VertexConsumer consumer = buffers.getBuffer(RenderType.debugQuads());
+        PoseStack poseStack = event.getPoseStack();
+        MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+        VertexConsumer consumer = buffers.getBuffer(RenderType.debugQuads());
+        Matrix4f matrix = poseStack.last().pose();
+        RopeStyle style = RopeStyle.current();
 
-            Matrix4f matrix = poseStack.last().pose();
-            RopeStyle style = hooked || !REMOTE_ROPES.isEmpty() ? RopeStyle.current() : null;
-
-            if (hooked) {
-                Vec3 end = hookedEntity != null
-                        ? entityAnchor(hookedEntity, entityPartial)
-                        : SableCompat.toRender(player.level(), anchorRaw, partial);
-                ribbon(consumer, matrix, handPosition(mc, player, camera, cam, partial, end), end, cam, style);
-            }
-            if (!REMOTE_ROPES.isEmpty()) {
-                Level level = player.level();
-
-                for (Map.Entry<Integer, RemoteRope> entry : REMOTE_ROPES.entrySet()) {
-                    Entity owner = level.getEntity(entry.getKey());
-                    if (!(owner instanceof Player remotePlayer) || !remotePlayer.isAlive() || remotePlayer.isRemoved()) {
-                        continue;
-                    }
-
-                    Vec3 end = ropeEnd(remotePlayer, partial);
-                    ribbon(consumer, matrix, ropeHand(remotePlayer, partial, end), end, cam, style);
-                }
+        // Every player, not just hooked ones, so released ropes can still reel back in
+        for (Player owner : player.level().players()) {
+            if (!owner.isAlive() || owner.isRemoved()) {
+                continue;
             }
 
-            if (showIndicator) {
-                boolean locked = hooked && mark.sameAs(targeted);
-                boolean readyToSlice = locked && mark.isEntity() && canSlice(player, mark.entity());
-                Vec3 center = mark.isEntity()
-                        ? entityAnchor(mark.entity(), entityPartial)
-                        : SableCompat.toRender(player.level(), mark.point(), entityPartial);
-                float width = mark.isEntity() ? mark.entity().getBbWidth()
-                        : (float) snapBounds(player.level(), mark.block()).getXsize();
-                drawRotatingMobSquare(consumer, matrix, camera, cam, center, width, locked, readyToSlice);
+            RopeVisuals.Rope rope = RopeVisuals.update(owner, partial);
+            if (rope == null) {
+                continue;
             }
 
-            buffers.endBatch(RenderType.debugQuads());
+            Vec3 from = owner == player
+                    ? handPosition(mc, player, camera, cam, partial, rope.end())
+                    : ropeHand(owner, partial, rope.end());
+            // extent goes 0 -> 1 when fired and back to 0 when released
+            Vec3 tip = from.lerp(rope.end(), rope.extent());
+            ribbon(consumer, matrix, from, tip, cam, style);
         }
+
+        if (showIndicator) {
+            boolean locked = hooked && mark.sameAs(targeted);
+            boolean readyToSlice = locked && mark.isEntity() && canSlice(player, mark.entity());
+            Vec3 center = mark.isEntity()
+                    ? entityAnchor(mark.entity(), entityPartial)
+                    : SableCompat.toRender(player.level(), mark.point(), entityPartial);
+            float width = mark.isEntity() ? mark.entity().getBbWidth()
+                    : (float) snapBounds(player.level(), mark.block()).getXsize();
+            drawRotatingMobSquare(consumer, matrix, camera, cam, center, width, locked, readyToSlice);
+        }
+
+        buffers.endBatch(RenderType.debugQuads());
     }
 
     private static void renderAimDot(RenderLevelStageEvent event) {
@@ -1320,7 +1376,10 @@ public class GrappleClient {
         PoseStack poseStack = event.getPoseStack();
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
 
-        Vec3 dotPoint = smoothedDotPoint(entityPartial);
+        // No smoothing: the target is already recalculated every frame
+        Vec3 dotPoint = preview.isEntity()
+                ? entityAnchor(preview.entity(), entityPartial)
+                : SableCompat.toRender(mc.player.level(), preview.point(), entityPartial);
 
         drawDot(buffers.getBuffer(OverlayTypes.DOT_ON_TOP), poseStack.last().pose(), camera, cam, dotPoint);
         buffers.endBatch(OverlayTypes.DOT_ON_TOP);
@@ -1535,7 +1594,13 @@ public class GrappleClient {
         float yaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot) * Mth.DEG_TO_RAD;
         double side = player.getMainArm() == HumanoidArm.LEFT ? -0.31 : 0.31;
         double height = player.isCrouching() ? 1.1 : 1.3;
-        return player.getPosition(partial).add(-Mth.cos(yaw) * side, height, -Mth.sin(yaw) * side);
+        float pitch = SlideAnimation.bodyPitch(player);
+        double up = (height - 0.7) * Mth.cos(pitch);
+        double forward = (height - 0.7) * Mth.sin(pitch);
+        return player.getPosition(partial).add(
+                -Mth.cos(yaw) * side - Mth.sin(yaw) * forward,
+                0.7 + up,
+                -Mth.sin(yaw) * side + Mth.cos(yaw) * forward);
     }
 
     /** The end of the arm, which points along the rope. */
@@ -1567,8 +1632,6 @@ public class GrappleClient {
         outOfRangeTicks = 0;
         resetMobIndicator();
         markLastMs = 0L;
-        dotDisplay = null;
-        dotLastMs = 0L;
         clearPending();
     }
 }

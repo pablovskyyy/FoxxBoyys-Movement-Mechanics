@@ -74,6 +74,7 @@ public class SlideClient {
     private static boolean previousOnGround = false;
     private static Vec3 slideVelocity = Vec3.ZERO;
     private static double startSpeed = 0;
+    private static int boostCooldown = 0; // ticks until a new slide gets the start boost again
     private static final Map<Integer, Long> slideHitCooldownMs = new HashMap<>();
 
     // Walls
@@ -521,6 +522,9 @@ public class SlideClient {
         if (wallCooldown > 0) {
             wallCooldown--;
         }
+        if (boostCooldown > 0) {
+            boostCooldown--;
+        }
 
         double armorMult = ArmorMomentum.buildUpMultiplier(player);
         boolean jumpHeld = mc.screen == null && mc.options.keyJump.isDown();
@@ -617,13 +621,19 @@ public class SlideClient {
                     && canMove(player)
                     && !player.getAbilities().flying) {
 
-                double boostScale = 1.0 + (Config.BOOST.get() - 1.0) * armorMult;
-                slideVelocity = new Vec3(dx, 0, dz).scale(boostScale);
+                slideVelocity = new Vec3(dx, 0, dz);
 
-                double kick = Config.SLIDE_BOOST_ADD.get() * armorMult;
-                double base = slideVelocity.horizontalDistance();
-                if (kick > 0 && base > 1.0E-6) {
-                    slideVelocity = slideVelocity.scale((base + kick) / base);
+                // No boost right after another slide, so tapping the key can't build up speed
+                if (boostCooldown == 0) {
+                    double current = slideVelocity.horizontalDistance();
+                    double boostScale = 1.0 + (Config.BOOST.get() - 1.0) * armorMult;
+                    double boosted = current * boostScale + Config.SLIDE_BOOST_ADD.get() * armorMult;
+                    // The boost can't take you past maxSpeed, but never slows you down either
+                    boosted = Math.max(current, Math.min(boosted, Config.MAX_SPEED.get()));
+
+                    if (current > 1.0E-6) {
+                        slideVelocity = slideVelocity.scale(boosted / current);
+                    }
                 }
 
                 startSpeed = slideVelocity.horizontalDistance();
@@ -1071,6 +1081,7 @@ public class SlideClient {
         sliding = false;
         airborne = false;
         slideVelocity = Vec3.ZERO;
+        boostCooldown = Config.SLIDE_BOOST_COOLDOWN_TICKS.get();
         SlidePacket.send(false);
     }
 
@@ -1080,6 +1091,7 @@ public class SlideClient {
         airborne = false;
         slideVelocity = Vec3.ZERO;
         slideHitCooldownMs.clear();
+        boostCooldown = 0;
         previousSprintDown = false;
         previousOnGround = false;
         previousJumpDown = false;
