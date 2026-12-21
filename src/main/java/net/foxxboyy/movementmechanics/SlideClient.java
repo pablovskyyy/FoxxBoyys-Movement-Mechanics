@@ -46,6 +46,9 @@ public class SlideClient {
     // Bunny hop
     private static final double BHOP_MIN_SPEED = 0.12;
 
+    // Ground ticks after landing during which speed is kept, so a slightly late jump loses nothing
+    private static final int LANDING_GRACE_TICKS = 5;
+
     // Slide tackle cooldown
     private static final long SLIDE_HIT_COOLDOWN_MS = 450L;
 
@@ -90,6 +93,7 @@ public class SlideClient {
     // True from a normal jump until the player lands (or another trick takes over).
     // Only then may strafing (A/D in the air) add speed.
     private static boolean strafeJump = false;
+    private static int groundTicks = 0;
 
     // Distance moved during the previous tick, plus a few ticks before it.
     // Vanilla zeroes the part of the velocity that hits a wall, so the history
@@ -128,7 +132,7 @@ public class SlideClient {
         AABB box = player.getBoundingBox();
         AABB ahead = box.move(velocity.x, 0, velocity.z);
 
-        if (player.level().noCollision(player, ahead)) {
+        if (SableCompat.noCollision(player, ahead)) {
             return;
         }
 
@@ -139,8 +143,8 @@ public class SlideClient {
 
             double lift = up + 0.001;
 
-            if (player.level().noCollision(player, box.move(0, lift, 0))
-                    && player.level().noCollision(player, ahead.move(0, lift, 0))) {
+            if (SableCompat.noCollision(player, box.move(0, lift, 0))
+                    && SableCompat.noCollision(player, ahead.move(0, lift, 0))) {
                 player.setPos(player.getX(), player.getY() + lift, player.getZ());
                 return;
             }
@@ -350,7 +354,7 @@ public class SlideClient {
                 && !player.onGround()
                 && forwardOk(mc)
                 && !player.isShiftKeyDown()
-                && player.level().noCollision(
+                && SableCompat.noCollision(
                 player,
                 player.getBoundingBox().move(0, -Config.WALL_MIN_HEIGHT.get(), 0))) {
 
@@ -516,6 +520,8 @@ public class SlideClient {
             strafeJump = false;
         }
 
+        groundTicks = onGround ? groundTicks + 1 : 0;
+
         if (!enabled) {
             return;
         }
@@ -550,10 +556,18 @@ public class SlideClient {
 
         } else if (momentumActive) {
 
-            momentum = momentum.scale(Config.AIR_DRAG.get());
+            boolean inGrace = groundTicks <= LANDING_GRACE_TICKS;
 
-            // Bunny hop: landing while holding jump keeps the momentum
-            boolean keepForHop = Config.BUNNY_HOP.get() && jumpHeld && onGround;
+            // No drag in the air-to-ground window, so landing itself costs no speed
+            if (!onGround || !inGrace) {
+                momentum = momentum.scale(Config.AIR_DRAG.get());
+            }
+
+            // Bunny hop: keep the momentum while jump is held, or briefly after landing
+            // as long as a movement key is down
+            boolean keepForHop = Config.BUNNY_HOP.get()
+                    && onGround
+                    && (jumpHeld || (inGrace && wishDirection(player, mc) != null));
 
             if ((onGround && !keepForHop)
                     || !player.isAlive()
@@ -890,8 +904,8 @@ public class SlideClient {
 
                 // A wall is only beside the player. Ceilings (and floors) also overlap
                 // the player's own footprint at this height, so they don't count.
-                blocked = !player.level().noCollision(player, slice.move(dir.x * dist, 0, dir.z * dist))
-                        && player.level().noCollision(player, slice);
+                blocked = !SableCompat.noCollision(player, slice.move(dir.x * dist, 0, dir.z * dist))
+                        && SableCompat.noCollision(player, slice);
             }
 
             if (blocked) {
@@ -1030,10 +1044,10 @@ public class SlideClient {
 
     /**
      * Turns the velocity toward the movement keys without changing its speed. With strafeGain on
-     * and a sideways key held, speed is added like Karlson's air force: only the part of the
+     * and forward plus one sideways key held, speed is added like Karlson's air force: only the part of the
      * movement direction that is perpendicular to the velocity counts, so speed grows as
      * sqrt(v^2 + gain^2) per tick while you keep turning into the strafe, and holding only
-     * forward/back never adds speed.
+     * one direction never adds speed.
      */
     private static Vec3 steer(Vec3 velocity, LocalPlayer player, Minecraft mc, boolean strafeGain) {
 
@@ -1062,7 +1076,11 @@ public class SlideClient {
 
         Vec3 steered = new Vec3(newX / newLength * speed, 0, newZ / newLength * speed);
 
-        if (!strafeGain || !Config.STRAFE_GAIN_ENABLED.get() || mc.options.keyLeft.isDown() == mc.options.keyRight.isDown()) {
+        boolean forwardAndSide = mc.options.keyUp.isDown()
+                && !mc.options.keyDown.isDown()
+                && mc.options.keyLeft.isDown() != mc.options.keyRight.isDown();
+
+        if (!strafeGain || !Config.STRAFE_GAIN_ENABLED.get() || !forwardAndSide) {
             return steered;
         }
 

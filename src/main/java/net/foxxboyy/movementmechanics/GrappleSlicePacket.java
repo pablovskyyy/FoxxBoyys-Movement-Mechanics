@@ -1,6 +1,7 @@
 package net.foxxboyy.movementmechanics;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -13,7 +14,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -46,6 +49,11 @@ public record GrappleSlicePacket(int entityId, double clientSpeed) implements Cu
         PayloadRegistrar registrar = event.registrar("1");
         registrar.playToServer(TYPE, STREAM_CODEC, GrappleSlicePacket::handle);
         registrar.playToServer(GrappleSwapPacket.TYPE, GrappleSwapPacket.STREAM_CODEC, GrappleSwapPacket::handle);
+        registrar.playBidirectional(
+                GrappleRopePacket.TYPE,
+                GrappleRopePacket.STREAM_CODEC,
+                GrappleRopePacket::handleServer
+        );
     }
 
     public static void send(int entityId, double clientSpeed) {
@@ -68,11 +76,18 @@ public record GrappleSlicePacket(int entityId, double clientSpeed) implements Cu
 
             ServerLevel level = player.serverLevel();
             Entity target = level.getEntity(pkt.entityId);
-            if (target == null || !target.isAlive()) {
+            if (target == null || !target.isAlive() || target == player) {
                 return;
             }
-            if (!(target instanceof Mob || target instanceof Animal)) {
+            if (!(target instanceof Mob || target instanceof Animal || target instanceof Player)) {
                 return;
+            }
+            if (target instanceof Player targetPlayer) {
+                boolean allowPlayers = !Config.SPEC.isLoaded() || Config.GRAPPLE_PLAYER_ENABLED.get();
+                if (!allowPlayers || targetPlayer.isCreative() || targetPlayer.isSpectator()
+                        || !level.getServer().isPvpAllowed()) {
+                    return;
+                }
             }
 
             if (player.distanceTo(target) > 3.25) {
@@ -111,13 +126,23 @@ public record GrappleSlicePacket(int entityId, double clientSpeed) implements Cu
             level.playSound(null, target.getX(), target.getY(), target.getZ(),
                     SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 1.0F, 1.15F);
 
+            // Slicing particles along the look vector toward the target
+            Vec3 look = player.getLookAngle().normalize();
+            double sliceX = target.getX() + look.x * 0.6;
+            double sliceY = target.getY() + target.getBbHeight() * 0.55;
+            double sliceZ = target.getZ() + look.z * 0.6;
+
+            level.sendParticles(ParticleTypes.SWEEP_ATTACK, sliceX, sliceY, sliceZ, 1, 0.0, 0.0, 0.0, 0.0);
+            level.sendParticles(ParticleTypes.CRIT, sliceX, sliceY, sliceZ, 12, 0.35, 0.35, 0.35, 0.25);
+            if (sharpness >= 3) {
+                level.sendParticles(ParticleTypes.ENCHANTED_HIT, sliceX, sliceY, sliceZ, 8, 0.3, 0.3, 0.3, 0.2);
+            }
+
             // Attacked with the sword -> back to the grappling hook
             if (holdingSword) {
                 GrappleSwordSwap.restore(player);
             }
 
-            // No velocity changes here: setting the player's motion and flagging hurtMarked
-            // makes the server push its own (stale) velocity to the client and kills your speed.
             player.fallDistance = 0;
         });
     }

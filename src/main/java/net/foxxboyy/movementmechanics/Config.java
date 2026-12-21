@@ -129,9 +129,10 @@ public class Config {
     public static final DoubleSetting FALL_ACCELERATION;
     public static final DoubleSetting FALL_MAX_SPEED;
 
-    // Grappling hook
+    // Grappling hook / Katana
     public static final BoolSetting GRAPPLE_ENABLED;
     public static final BoolSetting GRAPPLE_MOB_ENABLED;
+    public static final BoolSetting GRAPPLE_PLAYER_ENABLED;
     public static final DoubleSetting GRAPPLE_RANGE;
     public static final DoubleSetting GRAPPLE_SNAP_RADIUS;
     public static final DoubleSetting GRAPPLE_MOB_SNAP_RADIUS;
@@ -401,6 +402,10 @@ public class Config {
 
         GRAPPLE_MOB_ENABLED = bool("grappleMobEnabled",
                 "Allow the grappling hook to attach to mobs and follow them",
+                true);
+
+        GRAPPLE_PLAYER_ENABLED = bool("grapplePlayerEnabled",
+                "Allow the grappling hook to attach to and slice other players",
                 true);
 
         GRAPPLE_RANGE = dbl("grappleRange",

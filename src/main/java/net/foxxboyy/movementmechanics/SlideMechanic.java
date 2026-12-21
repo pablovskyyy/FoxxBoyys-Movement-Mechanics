@@ -12,6 +12,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -24,10 +27,29 @@ public class SlideMechanic {
 
     // Tuning constants (move to Config if you want server config sliders)
     public static final double SLIDE_DAMAGE_MIN_SPEED = 0.35;
-    private static final double SLIDE_BASE_DAMAGE = 2.0;
-    private static final double SLIDE_DAMAGE_PER_SPEED = 10.0;
-    private static final double SLIDE_MAX_DAMAGE = 24.0;
+    // Reduced baseline damage; better boots increase the tackle multiplier.
+    private static final double SLIDE_BASE_DAMAGE = 0.5;
+    private static final double SLIDE_DAMAGE_PER_SPEED = 2.0;
+    private static final double SLIDE_MAX_DAMAGE = 6.0;
     private static final double MAX_TACKLE_DISTANCE = 3.2;
+
+
+    /**
+     * Better boots increase slide-tackle damage.
+     */
+    private static double getBootDamageMultiplier(Player player) {
+        Item boots = player.getItemBySlot(EquipmentSlot.FEET).getItem();
+
+        if (boots == Items.NETHERITE_BOOTS) return 4;
+        if (boots == Items.DIAMOND_BOOTS) return 3;
+        if (boots == Items.IRON_BOOTS) return 2;
+        if (boots == Items.CHAINMAIL_BOOTS) return 1.5;
+        if (boots == Items.GOLDEN_BOOTS) return 1.0;
+        if (boots == Items.LEATHER_BOOTS) return 0.7;
+
+        // No boots or an unrecognised modded pair.
+        return 0.5;
+    }
 
     // player -> ticks spent sliding
     private static final Map<UUID, Integer> SLIDING = new HashMap<>();
@@ -76,9 +98,10 @@ public class SlideMechanic {
             return;
         }
 
+        double bootMultiplier = getBootDamageMultiplier(player);
         float damage = (float) Math.min(
-                SLIDE_MAX_DAMAGE,
-                SLIDE_BASE_DAMAGE + (speed - SLIDE_DAMAGE_MIN_SPEED) * SLIDE_DAMAGE_PER_SPEED
+                SLIDE_MAX_DAMAGE * bootMultiplier,
+                (SLIDE_BASE_DAMAGE + (speed - SLIDE_DAMAGE_MIN_SPEED) * SLIDE_DAMAGE_PER_SPEED) * bootMultiplier
         );
 
         living.hurt(player.damageSources().playerAttack(player), damage);
