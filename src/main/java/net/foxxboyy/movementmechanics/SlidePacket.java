@@ -87,6 +87,12 @@ public record SlidePacket(boolean start) implements CustomPacketPayload {
                 SlidePacket::handle
         );
 
+        registrar.playToClient(
+                SlideStatePacket.TYPE,
+                SlideStatePacket.STREAM_CODEC,
+                SlideStatePacket::handle
+        );
+
         registrar.playToServer(
                 TacklePacket.TYPE,
                 TacklePacket.STREAM_CODEC,
@@ -102,6 +108,7 @@ public record SlidePacket(boolean start) implements CustomPacketPayload {
                 } else {
                     SlideMechanic.stopSlide(player);
                 }
+                SlideStatePacket.broadcast(player, packet.start());
             }
         });
     }

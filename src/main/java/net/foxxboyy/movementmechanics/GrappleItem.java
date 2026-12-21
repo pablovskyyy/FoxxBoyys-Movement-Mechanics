@@ -27,4 +27,5 @@ public class GrappleItem extends Item {
         if (HOOK != null && event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES)
             event.accept(HOOK);
     }
+
 }

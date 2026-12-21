@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -27,6 +28,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
@@ -49,6 +51,7 @@ import org.slf4j.Logger;
 
 import java.lang.reflect.Field;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -190,6 +193,17 @@ public class GrappleClient {
 
     public static void updateRemoteRope(int playerId, boolean isHooked, int targetEntityId,
                                         double x, double y, double z) {
+        LocalPlayer local = Minecraft.getInstance().player;
+        if (local != null && playerId == local.getId()) {
+            // The server refused or ended our own hook
+            if (!isHooked) {
+                clearPending();
+                if (hooked) {
+                    release(local);
+                }
+            }
+            return;
+        }
         if (isHooked) {
             REMOTE_ROPES.put(playerId, new RemoteRope(targetEntityId, new Vec3(x, y, z)));
         } else {
@@ -881,7 +895,7 @@ public class GrappleClient {
 
         if (blockHit.getType() == HitResult.Type.BLOCK) {
             lockedPreview = blockHit.getLocation();
-            return new Target(lockedPreview, null, null);
+            return pointTarget(player, lockedPreview);
         }
 
         double radius = Config.GRAPPLE_SNAP_RADIUS.get();
@@ -903,12 +917,12 @@ public class GrappleClient {
                 Vec3 rayPoint = localEye.add(localLook.scale(t));
                 Vec3 candidate = nearestSurfaceForRay(level, eye, look, rayPoint, radius, aimingDown);
 
-                if (candidate == null || !clearLine(level, player, eye, candidate)) {
+                if (candidate == null) {
                     continue;
                 }
 
                 double score = rayScore(eye, look, SableCompat.toWorld(level, candidate));
-                if (score < bestScore) {
+                if (score < bestScore && clearLine(level, player, eye, candidate)) {
                     bestScore = score;
                     bestCandidate = candidate;
                 }
@@ -931,13 +945,33 @@ public class GrappleClient {
                 if (bestCandidate == null
                         || driftSq <= LOCK_MAX_DRIFT_SQ
                         || bestScore >= lockedScore * LOCK_SWITCH_FACTOR) {
-                    return new Target(lockedPreview, null, null);
+                    return pointTarget(player, lockedPreview);
                 }
             }
         }
 
         lockedPreview = bestCandidate;
-        return bestCandidate != null ? new Target(bestCandidate, null, null) : null;
+        return bestCandidate != null ? pointTarget(player, bestCandidate) : null;
+    }
+
+    /** An aim-assisted point that touches a snap block becomes a normal snap to that block. */
+    private static Target pointTarget(LocalPlayer player, Vec3 point) {
+        Level level = player.level();
+        double range = effectiveRange();
+        // Surface points sit on block faces, so look a hair to each side
+        for (BlockPos pos : BlockPos.betweenClosed(
+                BlockPos.containing(point.x - 1.0E-4, point.y - 1.0E-4, point.z - 1.0E-4),
+                BlockPos.containing(point.x + 1.0E-4, point.y + 1.0E-4, point.z + 1.0E-4))) {
+            if (!isSnapBlock(level, pos)) {
+                continue;
+            }
+            Vec3 center = snapAnchor(level, pos);
+            if (SableCompat.toWorld(level, center).distanceToSqr(player.getEyePosition()) <= range * range
+                    && canSeeBlock(player, pos)) {
+                return new Target(center, null, pos.immutable());
+            }
+        }
+        return new Target(point, null, null);
     }
 
     private static Entity findEntityTarget(Level level, LocalPlayer player, Vec3 eye, Vec3 look,
@@ -971,12 +1005,8 @@ public class GrappleClient {
                 continue;
             }
 
-            if (!clearLine(level, player, eye, anchorPos)) {
-                continue;
-            }
-
             double score = rayScore(eye, look, anchorPos);
-            if (score < bestScore) {
+            if (score < bestScore && clearLine(level, player, eye, anchorPos)) {
                 bestScore = score;
                 best = entity;
             }
@@ -991,9 +1021,17 @@ public class GrappleClient {
                 || (state.hasProperty(BlockStateProperties.HANGING) && !state.getValue(BlockStateProperties.HANGING))) {
             return false;
         }
-        return Config.GRAPPLE_SNAP_BLOCKS.get()
-                .contains(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
+        List<?> ids = Config.GRAPPLE_SNAP_BLOCKS.get();
+        if (ids != snapListCached) {   // config reloaded
+            snapListCached = ids;
+            SNAP_CACHE.clear();
+        }
+        return SNAP_CACHE.computeIfAbsent(state.getBlock(),
+                block -> ids.contains(BuiltInRegistries.BLOCK.getKey(block).toString()));
     }
+
+    private static final Map<Block, Boolean> SNAP_CACHE = new HashMap<>();
+    private static List<?> snapListCached = null;
 
     private static AABB snapBounds(Level level, BlockPos pos) {
         VoxelShape shape = level.getBlockState(pos).getShape(level, pos);
@@ -1027,12 +1065,13 @@ public class GrappleClient {
             Vec3 localEye = space.point(eye);
             Vec3 localLook = space.direction(look);
             Vec3 localEnd = space.point(end);
+            LongOpenHashSet visited = new LongOpenHashSet();
 
             for (double t = 0.0; t <= range; t += 1.0) {
                 BlockPos origin = BlockPos.containing(localEye.add(localLook.scale(t)));
 
                 for (BlockPos pos : BlockPos.betweenClosed(origin.offset(-reach, -reach, -reach), origin.offset(reach, reach, reach))) {
-                    if (!isSnapBlock(player.level(), pos)) {
+                    if (!visited.add(pos.asLong()) || !isSnapBlock(player.level(), pos)) {
                         continue;
                     }
 
@@ -1230,43 +1269,26 @@ public class GrappleClient {
             MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
             VertexConsumer consumer = buffers.getBuffer(RenderType.debugQuads());
 
-            poseStack.pushPose();
-            poseStack.translate(-cam.x, -cam.y, -cam.z);
             Matrix4f matrix = poseStack.last().pose();
+            RopeStyle style = hooked || !REMOTE_ROPES.isEmpty() ? RopeStyle.current() : null;
 
             if (hooked) {
                 Vec3 end = hookedEntity != null
                         ? entityAnchor(hookedEntity, entityPartial)
                         : SableCompat.toRender(player.level(), anchorRaw, partial);
-                drawRope(consumer, matrix, mc, player, camera, cam, partial, end);
+                ribbon(consumer, matrix, handPosition(mc, player, camera, cam, partial, end), end, cam, style);
             }
             if (!REMOTE_ROPES.isEmpty()) {
                 Level level = player.level();
 
                 for (Map.Entry<Integer, RemoteRope> entry : REMOTE_ROPES.entrySet()) {
-                    int ownerId = entry.getKey();
-                    if (ownerId == player.getId()) {
-                        continue;
-                    }
-
-                    Entity owner = level.getEntity(ownerId);
+                    Entity owner = level.getEntity(entry.getKey());
                     if (!(owner instanceof Player remotePlayer) || !remotePlayer.isAlive() || remotePlayer.isRemoved()) {
                         continue;
                     }
 
-                    RemoteRope rope = entry.getValue();
-                    Vec3 end = SableCompat.toRender(level, rope.anchor(), partial);
-                    if (rope.targetEntityId() != -1) {
-                        Entity target = level.getEntity(rope.targetEntityId());
-                        if (target != null && target.isAlive() && target.level() == level) {
-                            end = entityAnchor(target, entityPartial);
-                        }
-                    }
-
-                    Vec3 start = remotePlayer.getPosition(partial).add(0, remotePlayer.getBbHeight() * 0.65, 0);
-                    if (end.distanceToSqr(start) >= 1.0E-6) {
-                        ribbon(consumer, matrix, start, end, cam);
-                    }
+                    Vec3 end = ropeEnd(remotePlayer, partial);
+                    ribbon(consumer, matrix, ropeHand(remotePlayer, partial, end), end, cam, style);
                 }
             }
 
@@ -1281,7 +1303,6 @@ public class GrappleClient {
                 drawRotatingMobSquare(consumer, matrix, camera, cam, center, width, locked, readyToSlice);
             }
 
-            poseStack.popPose();
             buffers.endBatch(RenderType.debugQuads());
         }
     }
@@ -1301,10 +1322,7 @@ public class GrappleClient {
 
         Vec3 dotPoint = smoothedDotPoint(entityPartial);
 
-        poseStack.pushPose();
-        poseStack.translate(-cam.x, -cam.y, -cam.z);
         drawDot(buffers.getBuffer(OverlayTypes.DOT_ON_TOP), poseStack.last().pose(), camera, cam, dotPoint);
-        poseStack.popPose();
         buffers.endBatch(OverlayTypes.DOT_ON_TOP);
     }
 
@@ -1316,7 +1334,7 @@ public class GrappleClient {
         if (dist < 1.0E-4) {
             return;
         }
-        Vec3 drawCenter = center.add(toCamera.scale((width * 0.5 + 0.12) / dist));
+        Vec3 drawCenter = center.add(toCamera.scale((width * 0.5 + 0.12) / dist)).subtract(cam);
 
         Vector3f left = camera.getLeftVector();
         Vector3f up = camera.getUpVector();
@@ -1378,6 +1396,7 @@ public class GrappleClient {
                                 float rx, float ry, float rz, float ux, float uy, float uz,
                                 float u0, float u1, float v0, float v1,
                                 int r, int g, int b, int a) {
+        // center is already camera-relative
         float cx = (float) center.x;
         float cy = (float) center.y;
         float cz = (float) center.z;
@@ -1390,7 +1409,7 @@ public class GrappleClient {
 
     private static void drawDot(VertexConsumer consumer, Matrix4f matrix, Camera camera, Vec3 cam, Vec3 point) {
         Vec3 toCamera = cam.subtract(point).normalize();
-        Vec3 center = point.add(toCamera.scale(0.03));
+        Vec3 center = point.add(toCamera.scale(0.03)).subtract(cam);
 
         Vector3f left = camera.getLeftVector();
         Vector3f up = camera.getUpVector();
@@ -1435,45 +1454,37 @@ public class GrappleClient {
         }
     }
 
-    private static void drawRope(VertexConsumer consumer, Matrix4f matrix, Minecraft mc,
-                                 LocalPlayer player, Camera camera, Vec3 cam, float partial, Vec3 end) {
-        Vec3 start = handPosition(mc, player, camera, cam, partial);
-        if (end.distanceToSqr(start) < 1.0E-6) {
-            return;
+    /** Rope look, read from config once per frame instead of once per rope. */
+    private record RopeStyle(float halfWidth, int r, int g, int b, int a) {
+        static RopeStyle current() {
+            boolean loaded = clientConfigLoaded();
+            float halfWidth = loaded ? (float) ClientConfig.ROPE_HALF_WIDTH.get() : 0.022F;
+            int rgb = parseHexRgb(loaded ? ClientConfig.ROPE_COLOR.get() : "#000000", 0x000000);
+            int a = loaded ? ClientConfig.ROPE_ALPHA.get() : 255;
+            return new RopeStyle(halfWidth, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, a);
         }
-        ribbon(consumer, matrix, start, end, cam);
     }
 
-    private static void ribbon(VertexConsumer consumer, Matrix4f matrix, Vec3 from, Vec3 to, Vec3 cam) {
-        Vec3 direction = to.subtract(from);
-        Vec3 view = from.add(to).scale(0.5).subtract(cam);
-        Vec3 side = direction.cross(view);
-
+    private static void ribbon(VertexConsumer consumer, Matrix4f matrix, Vec3 from, Vec3 to, Vec3 cam,
+                               RopeStyle style) {
+        Vec3 a = from.subtract(cam);
+        Vec3 b = to.subtract(cam);
+        Vec3 direction = b.subtract(a);
+        Vec3 side = direction.cross(a.add(b));
         if (side.lengthSqr() < 1.0E-12) {
             return;
         }
+        side = side.normalize().scale(style.halfWidth());
+        quad(consumer, matrix, a, b, side, style);
+        quad(consumer, matrix, a, b, direction.cross(side).normalize().scale(style.halfWidth() * 0.65), style);
+    }
 
-        boolean loaded = clientConfigLoaded();
-        float halfWidth = loaded ? (float) ClientConfig.ROPE_HALF_WIDTH.get() : 0.022F;
-        int rgb = parseHexRgb(loaded ? ClientConfig.ROPE_COLOR.get() : "#000000", 0x000000);
-        int a = loaded ? ClientConfig.ROPE_ALPHA.get() : 255;
-
-        side = side.normalize().scale(halfWidth);
-
-        int r = (rgb >> 16) & 0xFF;
-        int g = (rgb >> 8) & 0xFF;
-        int b = rgb & 0xFF;
-
-        vertex(consumer, matrix, (float) (from.x + side.x), (float) (from.y + side.y), (float) (from.z + side.z), r, g, b, a);
-        vertex(consumer, matrix, (float) (from.x - side.x), (float) (from.y - side.y), (float) (from.z - side.z), r, g, b, a);
-        vertex(consumer, matrix, (float) (to.x - side.x), (float) (to.y - side.y), (float) (to.z - side.z), r, g, b, a);
-        vertex(consumer, matrix, (float) (to.x + side.x), (float) (to.y + side.y), (float) (to.z + side.z), r, g, b, a);
-
-        Vec3 crossSide = direction.cross(side).normalize().scale(halfWidth * 0.65);
-        vertex(consumer, matrix, (float) (from.x + crossSide.x), (float) (from.y + crossSide.y), (float) (from.z + crossSide.z), r, g, b, a);
-        vertex(consumer, matrix, (float) (from.x - crossSide.x), (float) (from.y - crossSide.y), (float) (from.z - crossSide.z), r, g, b, a);
-        vertex(consumer, matrix, (float) (to.x - crossSide.x), (float) (to.y - crossSide.y), (float) (to.z - crossSide.z), r, g, b, a);
-        vertex(consumer, matrix, (float) (to.x + crossSide.x), (float) (to.y + crossSide.y), (float) (to.z + crossSide.z), r, g, b, a);
+    private static void quad(VertexConsumer consumer, Matrix4f matrix, Vec3 a, Vec3 b, Vec3 side,
+                             RopeStyle s) {
+        vertex(consumer, matrix, (float) (a.x + side.x), (float) (a.y + side.y), (float) (a.z + side.z), s.r(), s.g(), s.b(), s.a());
+        vertex(consumer, matrix, (float) (a.x - side.x), (float) (a.y - side.y), (float) (a.z - side.z), s.r(), s.g(), s.b(), s.a());
+        vertex(consumer, matrix, (float) (b.x - side.x), (float) (b.y - side.y), (float) (b.z - side.z), s.r(), s.g(), s.b(), s.a());
+        vertex(consumer, matrix, (float) (b.x + side.x), (float) (b.y + side.y), (float) (b.z + side.z), s.r(), s.g(), s.b(), s.a());
     }
 
     private static void vertex(VertexConsumer consumer, Matrix4f matrix,
@@ -1481,7 +1492,7 @@ public class GrappleClient {
         consumer.addVertex(matrix, x, y, z).setColor(r, g, b, a);
     }
 
-    private static Vec3 handPosition(Minecraft mc, LocalPlayer player, Camera camera, Vec3 cam, float partial) {
+    private static Vec3 handPosition(Minecraft mc, LocalPlayer player, Camera camera, Vec3 cam, float partial, Vec3 end) {
         if (mc.options.getCameraType().isFirstPerson()) {
             Vec3 look = player.getViewVector(partial);
             Vector3f left = camera.getLeftVector();
@@ -1492,7 +1503,45 @@ public class GrappleClient {
                     .add(left.x * side * 0.3, left.y * side * 0.3 - 0.28, left.z * side * 0.3);
         }
 
-        return player.getPosition(partial).add(0, player.getBbHeight() * 0.65, 0);
+        return ropeHand(player, partial, end);
+    }
+
+    /** Where this player's rope ends right now, or null if they are not hooked. */
+    public static Vec3 ropeEnd(Player player, float partial) {
+        Level level = player.level();
+        Entity target;
+        Vec3 point;
+        if (player == Minecraft.getInstance().player) {
+            if (!hooked) {
+                return null;
+            }
+            target = hookedEntity;
+            point = anchorRaw;
+        } else {
+            RemoteRope rope = REMOTE_ROPES.get(player.getId());
+            if (rope == null) {
+                return null;
+            }
+            target = rope.targetEntityId() == -1 ? null : level.getEntity(rope.targetEntityId());
+            point = rope.anchor();
+        }
+        return target != null && target.isAlive()
+                ? entityAnchor(target, partial)
+                : SableCompat.toRender(level, point, partial);
+    }
+
+    /** Shoulder of the main arm on a third-person player model. */
+    public static Vec3 shoulder(Player player, float partial) {
+        float yaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot) * Mth.DEG_TO_RAD;
+        double side = player.getMainArm() == HumanoidArm.LEFT ? -0.31 : 0.31;
+        double height = player.isCrouching() ? 1.1 : 1.3;
+        return player.getPosition(partial).add(-Mth.cos(yaw) * side, height, -Mth.sin(yaw) * side);
+    }
+
+    /** The end of the arm, which points along the rope. */
+    private static Vec3 ropeHand(Player player, float partial, Vec3 end) {
+        Vec3 shoulder = shoulder(player, partial);
+        return shoulder.add(end.subtract(shoulder).normalize().scale(0.6));
     }
 
     // ------------------------------------------------------------------ reset

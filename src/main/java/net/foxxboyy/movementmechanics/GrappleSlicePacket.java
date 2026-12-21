@@ -49,11 +49,6 @@ public record GrappleSlicePacket(int entityId, double clientSpeed) implements Cu
         PayloadRegistrar registrar = event.registrar("1");
         registrar.playToServer(TYPE, STREAM_CODEC, GrappleSlicePacket::handle);
         registrar.playToServer(GrappleSwapPacket.TYPE, GrappleSwapPacket.STREAM_CODEC, GrappleSwapPacket::handle);
-        registrar.playBidirectional(
-                GrappleRopePacket.TYPE,
-                GrappleRopePacket.STREAM_CODEC,
-                GrappleRopePacket::handleServer
-        );
     }
 
     public static void send(int entityId, double clientSpeed) {
