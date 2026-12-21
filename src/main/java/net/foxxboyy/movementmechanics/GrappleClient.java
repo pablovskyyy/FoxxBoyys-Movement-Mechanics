@@ -59,7 +59,7 @@ import java.util.Optional;
 )
 public class GrappleClient {
 
-    /** A mob (entity), a snapBlocks block, or a plain block point (both null). */
+    /** A mob/player (entity), a snapBlocks block, or a plain block point (both null). */
     private record Target(Vec3 point, Entity entity, BlockPos block) {
         boolean isEntity() {
             return entity != null;
@@ -184,6 +184,10 @@ public class GrappleClient {
         return player != null && isHookKind(player.getMainHandItem());
     }
 
+    public static boolean isRemotePlayerHooked(int playerId) {
+        return REMOTE_ROPES.containsKey(playerId);
+    }
+
     public static void updateRemoteRope(int playerId, boolean isHooked, int targetEntityId,
                                         double x, double y, double z) {
         if (isHooked) {
@@ -194,13 +198,24 @@ public class GrappleClient {
     }
 
     private static boolean canTargetEntity(LocalPlayer player, Entity entity) {
-        if (!(entity instanceof LivingEntity)
-                || entity instanceof Player
-                || entity == player
-                || !entity.isAlive()
-                || entity.isSpectator()) {
+        if (!(entity instanceof LivingEntity) || entity == player
+                || !entity.isAlive() || entity.isSpectator()) {
             return false;
         }
+
+        if (entity instanceof Player targetPlayer) {
+            if (!Config.GRAPPLE_PLAYER_ENABLED.get()) {
+                return false;
+            }
+
+            // Don't allow grappling players who are already being grappled.
+            if (isRemotePlayerHooked(targetPlayer.getId())) {
+                return false;
+            }
+
+            return true;
+        }
+
         return Config.GRAPPLE_MOB_ENABLED.get();
     }
 
@@ -540,10 +555,10 @@ public class GrappleClient {
         if (hookedEntity == null) {
             return true;
         }
-        if (hookedEntity instanceof Player
-                || !hookedEntity.isAlive()
-                || hookedEntity.isRemoved()
-                || hookedEntity.level() != player.level()) {
+        if (!hookedEntity.isAlive() || hookedEntity.isRemoved() || hookedEntity.level() != player.level()) {
+            return false;
+        }
+        if (hookedEntity instanceof Player targetPlayer && isRemotePlayerHooked(targetPlayer.getId())) {
             return false;
         }
         double maxRange = effectiveRange() * 1.35;
@@ -850,7 +865,7 @@ public class GrappleClient {
                 ? SableCompat.toWorld(level, blockHit.getLocation()).distanceToSqr(eye)
                 : rangeSq;
 
-        if (Config.GRAPPLE_MOB_ENABLED.get()) {
+        if (Config.GRAPPLE_MOB_ENABLED.get() || Config.GRAPPLE_PLAYER_ENABLED.get()) {
             Entity entityTarget = findEntityTarget(level, player, eye, look, range, blockDistSq);
             if (entityTarget != null) {
                 lockedPreview = null;

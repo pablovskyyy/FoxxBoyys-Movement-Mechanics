@@ -48,12 +48,16 @@ public record GrappleRopePacket(
                     )
             );
 
-    // Server-side cache of active ropes so newly tracking players receive them.
     private static final Map<UUID, GrappleRopePacket> ACTIVE_ROPES = new ConcurrentHashMap<>();
 
     @Override
     public Type<? extends CustomPacketPayload> type() {
         return TYPE;
+    }
+
+    public static boolean isPlayerHookedServer(UUID playerUuid) {
+        GrappleRopePacket pkt = ACTIVE_ROPES.get(playerUuid);
+        return pkt != null && pkt.hooked();
     }
 
     public static void sendHooked(int targetEntityId, double x, double y, double z) {
@@ -85,7 +89,14 @@ public record GrappleRopePacket(
                 ACTIVE_ROPES.remove(sender.getUUID());
             }
 
-            PacketDistributor.sendToPlayersTrackingEntity(sender, broadcast);
+            // Send to all tracking players AND ensure all clients in the same level get it
+            // if tracking range/entity-tracker lag skips a newly spawned player.
+            for (ServerPlayer player : sender.serverLevel().players()) {
+                if (player.getUUID().equals(sender.getUUID())) {
+                    continue;
+                }
+                PacketDistributor.sendToPlayer(player, broadcast);
+            }
         });
     }
 
@@ -111,7 +122,14 @@ public record GrappleRopePacket(
 
         GrappleRopePacket active = ACTIVE_ROPES.get(tracked.getUUID());
         if (active != null && active.hooked()) {
-            PacketDistributor.sendToPlayer(viewer, active);
+            PacketDistributor.sendToPlayer(viewer, new GrappleRopePacket(
+                    tracked.getId(),
+                    true,
+                    active.targetEntityId(),
+                    active.anchorX(),
+                    active.anchorY(),
+                    active.anchorZ()
+            ));
         }
     }
 
@@ -123,7 +141,11 @@ public record GrappleRopePacket(
             GrappleRopePacket release = new GrappleRopePacket(
                     departed.getId(), false, -1, 0, 0, 0
             );
-            PacketDistributor.sendToPlayersTrackingEntity(departed, release);
+            for (ServerPlayer player : departed.serverLevel().players()) {
+                if (!player.getUUID().equals(departed.getUUID())) {
+                    PacketDistributor.sendToPlayer(player, release);
+                }
+            }
         }
     }
 }
