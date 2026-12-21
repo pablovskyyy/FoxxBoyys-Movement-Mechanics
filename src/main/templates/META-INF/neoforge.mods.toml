@@ -46,7 +46,7 @@ authors="FoxxBoyy"
 
 # The description text for the mod (multi line!) (#mandatory)
 description='''
-This mod adds movement mechanics inspired by Karlson, Titanfall and Team Fortress 2
+This mod adds movement mechanics inspired mostly by Karlson
 '''
 
 # The [[mixins]] block allows you to declare your mixin config to FML so that it gets loaded.
