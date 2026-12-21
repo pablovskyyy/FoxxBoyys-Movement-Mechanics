@@ -243,6 +243,7 @@ public class SlideClient {
                 && !player.onClimbable();
 
         boolean wallsAllowed = airOk && Config.WALLS_ENABLED.get();
+        double armorMult = ArmorMomentum.buildUpMultiplier(player);
 
         // ---- Grappling hook: the rope handles the movement, the other tricks wait ----
         if (GrappleClient.isHooked()) {
@@ -254,7 +255,6 @@ public class SlideClient {
             resetWallState();
             fallTicks = 0;
 
-            // Same floaty gravity while swinging, but no fall acceleration
             double lift = lift();
 
             if (lift != 0 && !player.onGround()) {
@@ -279,10 +279,8 @@ public class SlideClient {
             Vec3 d = player.getDeltaMovement();
             double vy = d.y;
 
-            // Scaled gravity (see above)
             vy += lift();
 
-            // The longer the fall lasts, the harder it pulls
             if (vy < 0) {
 
                 fallTicks++;
@@ -306,7 +304,6 @@ public class SlideClient {
             fallTicks = 0;
         }
 
-        // Vertical speed this tick's move starts with (used for landing effects)
         impactVy = player.getDeltaMovement().y;
 
         // ---- Wall jump: only off the wall you are currently running on ----
@@ -319,13 +316,11 @@ public class SlideClient {
             Vec3 normal = wallDir.scale(-1);
 
             Vec3 base = runDir.scale(runSpeed);
-
-            // Keep only the part of the speed that runs along the wall
             base = base.subtract(normal.scale(base.dot(normal)));
 
             Vec3 launch = base
                     .scale(Config.WALL_JUMP_KEEP_SPEED.get())
-                    .add(normal.scale(Config.WALL_JUMP_PUSH.get()));
+                    .add(normal.scale(Config.WALL_JUMP_PUSH.get() * armorMult));
 
             launch = capSpeed(launch);
 
@@ -388,7 +383,7 @@ public class SlideClient {
                 wallDir = bestDir;
                 runDir = best.runDir();
                 runSpeed = Math.min(
-                        best.speed() * Config.WALL_RUN_SPEED_MULTIPLIER.get(),
+                        best.speed() * Config.WALL_RUN_SPEED_MULTIPLIER.get() * armorMult,
                         Config.MAX_SPEED.get()
                 );
                 runVy = Math.max(0.0, Math.min(player.getDeltaMovement().y, 0.15));
@@ -404,7 +399,6 @@ public class SlideClient {
                     runVy,
                     runDir.z * runSpeed + wallDir.z * WALL_PRESS
             );
-            // Without the push into the wall, so only bumps along the run count
             stepOverLedge(player, runDir.scale(runSpeed));
             player.fallDistance = 0;
             return;
@@ -413,9 +407,8 @@ public class SlideClient {
         // ---- Sliding ----
         if (sliding) {
 
-            // Steer slide jumps in the air
             if (airborne && mc.screen == null) {
-                slideVelocity = steer(slideVelocity, player, mc, false);
+                slideVelocity = steer(slideVelocity, player, mc, false, armorMult);
             }
 
             player.setDeltaMovement(
@@ -431,7 +424,7 @@ public class SlideClient {
         if (momentumActive) {
 
             if (mc.screen == null) {
-                momentum = steer(momentum, player, mc, strafeJump && !player.onGround());
+                momentum = steer(momentum, player, mc, strafeJump && !player.onGround(), armorMult);
             }
 
             player.setDeltaMovement(
@@ -449,7 +442,7 @@ public class SlideClient {
                 && !player.onGround()) {
 
             Vec3 d = player.getDeltaMovement();
-            Vec3 steered = steer(new Vec3(d.x, 0, d.z), player, mc, strafeJump);
+            Vec3 steered = steer(new Vec3(d.x, 0, d.z), player, mc, strafeJump, armorMult);
 
             player.setDeltaMovement(steered.x, d.y, steered.z);
         }
@@ -458,7 +451,7 @@ public class SlideClient {
             stepOverLedge(player, player.getDeltaMovement());
         }
 
-        // Auto-sprint while holding forward (flying is handled by the early return above)
+        // Auto-sprint while holding forward
         if (Config.AUTO_SPRINT.get()
                 && mc.screen == null
                 && mc.options.keyUp.isDown()
@@ -498,7 +491,6 @@ public class SlideClient {
         boolean wasOnGround = previousOnGround;
         previousOnGround = onGround;
 
-        // Distance actually moved this tick
         double dx = player.getX() - player.xo;
         double dz = player.getZ() - player.zo;
         double moved = Math.sqrt(dx * dx + dz * dz);
@@ -530,6 +522,7 @@ public class SlideClient {
             wallCooldown--;
         }
 
+        double armorMult = ArmorMomentum.buildUpMultiplier(player);
         boolean jumpHeld = mc.screen == null && mc.options.keyJump.isDown();
 
         // ---- Wall run upkeep ----
@@ -558,13 +551,10 @@ public class SlideClient {
 
             boolean inGrace = groundTicks <= LANDING_GRACE_TICKS;
 
-            // No drag in the air-to-ground window, so landing itself costs no speed
             if (!onGround || !inGrace) {
                 momentum = momentum.scale(Config.AIR_DRAG.get());
             }
 
-            // Bunny hop: keep the momentum while jump is held, or briefly after landing
-            // as long as a movement key is down
             boolean keepForHop = Config.BUNNY_HOP.get()
                     && onGround
                     && (jumpHeld || (inGrace && wishDirection(player, mc) != null));
@@ -592,7 +582,6 @@ public class SlideClient {
             boolean addsSpeed = Config.NORMAL_JUMP_ADDS_SPEED.get();
 
             if (!addsSpeed) {
-                // Vanilla's sprint jump adds forward speed: put the pre-jump speed back
                 Vec3 d0 = player.getDeltaMovement();
                 player.setDeltaMovement(prevMove.x, d0.y, prevMove.z);
             }
@@ -628,10 +617,10 @@ public class SlideClient {
                     && canMove(player)
                     && !player.getAbilities().flying) {
 
-                slideVelocity = new Vec3(dx, 0, dz).scale(Config.BOOST.get());
+                double boostScale = 1.0 + (Config.BOOST.get() - 1.0) * armorMult;
+                slideVelocity = new Vec3(dx, 0, dz).scale(boostScale);
 
-                // Karlson's crouch is a flat push along the movement direction, not a multiplier
-                double kick = Config.SLIDE_BOOST_ADD.get();
+                double kick = Config.SLIDE_BOOST_ADD.get() * armorMult;
                 double base = slideVelocity.horizontalDistance();
                 if (kick > 0 && base > 1.0E-6) {
                     slideVelocity = slideVelocity.scale((base + kick) / base);
@@ -647,13 +636,12 @@ public class SlideClient {
             return;
         }
 
-        // Releasing the sprint key ends the slide (an airborne slide keeps its momentum)
         if (Config.SLIDE_REQUIRES_HOLD.get() && !sprintDown) {
             stop(true);
             return;
         }
 
-        // Slide jump: the player just left the ground going upwards
+        // Slide jump
         if (!airborne && leftGroundUp) {
 
             double current = slideVelocity.horizontalDistance();
@@ -662,13 +650,12 @@ public class SlideClient {
                     && current >= startSpeed * Config.JUMP_MIN_FRACTION.get()) {
 
                 double boosted = Math.min(
-                        current + Config.JUMP_ADD.get(),
+                        current + Config.JUMP_ADD.get() * armorMult,
                         Config.MAX_SPEED.get()
                 );
                 slideVelocity = slideVelocity.scale(boosted / current);
                 airborne = true;
 
-                // Replace the vanilla jump velocity with the configured height
                 Vec3 d = player.getDeltaMovement();
                 player.setDeltaMovement(
                         d.x,
@@ -677,7 +664,6 @@ public class SlideClient {
                 );
 
             } else {
-                // Too slow: just a normal jump, slide ends
                 stop();
                 return;
             }
@@ -687,19 +673,15 @@ public class SlideClient {
                 airborne ? Config.AIR_DRAG.get() : Config.FRICTION.get()
         );
 
-        // Karlson's slide friction is a constant braking force: the slide loses the same
-        // amount of speed every tick instead of a percentage
         double decel = Config.SLIDE_DECEL.get();
         double slideLen = slideVelocity.horizontalDistance();
         if (!airborne && decel > 0 && slideLen > 1.0E-6) {
             slideVelocity = slideVelocity.scale(Math.max(0.0, slideLen - decel) / slideLen);
         }
 
-        // Landed after a slide jump (or an air-started slide)
         if (airborne && onGround) {
 
-            // Landing on a stair turns part of the fall into speed down the stair
-            double transfer = Config.STAIR_SLIDE_TRANSFER.get();
+            double transfer = Config.STAIR_SLIDE_TRANSFER.get() * armorMult;
 
             if (transfer != 0 && !wasOnGround && impactVy < -0.1) {
 
@@ -707,7 +689,6 @@ public class SlideClient {
 
                 if (state.getBlock() instanceof StairBlock && state.hasProperty(StairBlock.FACING)) {
 
-                    // FACING points uphill, so the opposite side is where the steps go down
                     Direction downhill = state.getValue(StairBlock.FACING).getOpposite();
 
                     Vec3 push = new Vec3(downhill.getStepX(), 0, downhill.getStepZ())
@@ -719,14 +700,12 @@ public class SlideClient {
 
             airborne = false;
 
-            // Sprint released: no continued slide
             if (!sprintDown) {
                 stop();
                 return;
             }
         }
 
-        // Sliding off an edge keeps the slide going (needed to land on stairs while sliding)
         if (!airborne && !onGround && !leftGroundUp && Config.STAIR_SLIDE_TRANSFER.get() != 0) {
             airborne = true;
         }
@@ -742,14 +721,12 @@ public class SlideClient {
             return;
         }
 
-        // Vanilla resets the pose every tick, so set it again
         player.setPose(Pose.SWIMMING);
 
         checkSlideMobDamage(player);
     }
 
     private static void checkSlideMobDamage(LocalPlayer player) {
-        // Only while sliding and NOT grappling a mob
         if (GrappleClient.getHookedMob() != null) {
             return;
         }
@@ -782,10 +759,6 @@ public class SlideClient {
         }
     }
 
-    /**
-     * Called when the grappling hook lets go: the horizontal speed of the swing
-     * carries on through the air like after a wall jump (no air friction).
-     */
     static void carryMomentum(Vec3 velocity) {
 
         Vec3 horizontal = new Vec3(velocity.x, 0, velocity.z);
@@ -796,8 +769,6 @@ public class SlideClient {
             strafeJump = false;
         }
     }
-
-    // ---- Read-only state for CameraEffects ----
 
     static boolean isEnabled() {
         return enabled;
@@ -811,17 +782,14 @@ public class SlideClient {
         return sliding;
     }
 
-    /** Direction from the player into the wall while wall running. */
     static Vec3 wallDirection() {
         return wallDir;
     }
 
-    /** Horizontal distance moved during the last tick. */
     static Vec3 lastMovement() {
         return lastMove;
     }
 
-    /** The fastest horizontal movement over the last few ticks (pre-impact speed). */
     private static Vec3 entryVelocity() {
 
         Vec3 best = lastMove;
@@ -835,7 +803,6 @@ public class SlideClient {
         return best;
     }
 
-    /** Wall runs only need the forward key when the server says so. */
     private static boolean forwardOk(Minecraft mc) {
         return !Config.WALL_RUN_REQUIRES_FORWARD.get() || mc.options.keyUp.isDown();
     }
@@ -844,7 +811,6 @@ public class SlideClient {
 
         double into = velocity.dot(dir);
 
-        // Moving clearly away from this wall (e.g. right after a wall jump)
         if (into < -0.05) {
             return null;
         }
@@ -902,8 +868,6 @@ public class SlideClient {
                         box.maxX, y + WALL_SAMPLE_HEIGHT, box.maxZ
                 );
 
-                // A wall is only beside the player. Ceilings (and floors) also overlap
-                // the player's own footprint at this height, so they don't count.
                 blocked = !SableCompat.noCollision(player, slice.move(dir.x * dist, 0, dir.z * dist))
                         && SableCompat.noCollision(player, slice);
             }
@@ -972,12 +936,10 @@ public class SlideClient {
         return new Vec3(v.x, 0, v.z);
     }
 
-    /** Extra upward velocity added every tick by the gravity scale (negative = stronger gravity). */
     private static double lift() {
         return GRAVITY * (1.0 - Config.GRAVITY_SCALE.get());
     }
 
-    /** Height reached from height y with velocity v, applying lift, movement, then gravity and drag. */
     private static double riseFrom(double y, double v) {
 
         double lift = lift();
@@ -990,7 +952,6 @@ public class SlideClient {
         return y;
     }
 
-    /** Binary search for the velocity whose jump reaches the wanted height. */
     private static double solveVelocity(DoubleUnaryOperator heightOf, double height) {
 
         double lo = 0;
@@ -1009,12 +970,10 @@ public class SlideClient {
         return (lo + hi) / 2;
     }
 
-    /** Normal and slide jumps: set after the first tick's move, so lift applies next. */
     private static double velocityAfterFirstTick(double height) {
         return solveVelocity(v -> riseFrom(VANILLA_JUMP_VELOCITY, v), height);
     }
 
-    /** Wall jumps: set at the start of a tick, so it moves first with no lift yet. */
     private static double velocityForHeight(double height) {
         return solveVelocity(v -> v <= 0 ? 0 : riseFrom(v, (v - GRAVITY) * VERTICAL_DRAG), height);
     }
@@ -1042,14 +1001,7 @@ public class SlideClient {
         return new Vec3(wishX / length, 0, wishZ / length);
     }
 
-    /**
-     * Turns the velocity toward the movement keys without changing its speed. With strafeGain on
-     * and forward plus one sideways key held, speed is added like Karlson's air force: only the part of the
-     * movement direction that is perpendicular to the velocity counts, so speed grows as
-     * sqrt(v^2 + gain^2) per tick while you keep turning into the strafe, and holding only
-     * one direction never adds speed.
-     */
-    private static Vec3 steer(Vec3 velocity, LocalPlayer player, Minecraft mc, boolean strafeGain) {
+    private static Vec3 steer(Vec3 velocity, LocalPlayer player, Minecraft mc, boolean strafeGain, double armorMult) {
 
         double speed = velocity.horizontalDistance();
 
@@ -1090,14 +1042,11 @@ public class SlideClient {
             return steered;
         }
 
-        // Sideways part of the wish direction relative to where we are now heading, after the turn
-        // above (length = sin of the angle). Measured against the turned velocity so the push is
-        // purely sideways and speed only grows by the sqrt(v^2 + gain^2) rule, never linearly.
         Vec3 heading = new Vec3(steered.x / speed, 0, steered.z / speed);
         double along = wish.x * heading.x + wish.z * heading.z;
         Vec3 side = new Vec3(wish.x - heading.x * along, 0, wish.z - heading.z * along);
 
-        Vec3 grown = steered.add(side.scale(Config.STRAFE_GAIN.get()));
+        Vec3 grown = steered.add(side.scale(Config.STRAFE_GAIN.get() * armorMult));
         double grownLength = grown.horizontalDistance();
 
         if (grownLength > cap && grownLength > 1.0E-6) {

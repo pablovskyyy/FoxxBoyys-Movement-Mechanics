@@ -1,14 +1,21 @@
 package net.foxxboyy.movementmechanics;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+@EventBusSubscriber(modid = "foxxboyysmovementmechanics")
 public record GrappleRopePacket(
         int playerId,
         boolean hooked,
@@ -41,28 +48,20 @@ public record GrappleRopePacket(
                     )
             );
 
+    // Server-side cache of active ropes so newly tracking players receive them.
+    private static final Map<UUID, GrappleRopePacket> ACTIVE_ROPES = new ConcurrentHashMap<>();
+
     @Override
     public Type<? extends CustomPacketPayload> type() {
         return TYPE;
     }
 
     public static void sendHooked(int targetEntityId, double x, double y, double z) {
-        sendToServer(new GrappleRopePacket(0, true, targetEntityId, x, y, z));
+        PacketDistributor.sendToServer(new GrappleRopePacket(0, true, targetEntityId, x, y, z));
     }
 
     public static void sendReleased() {
-        sendToServer(new GrappleRopePacket(0, false, -1, 0, 0, 0));
-    }
-
-    private static void sendToServer(GrappleRopePacket payload) {
-        try {
-            PacketDistributor.sendToServer(payload);
-        } catch (Throwable ignored) {
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.getConnection() != null) {
-                mc.getConnection().send(payload);
-            }
-        }
+        PacketDistributor.sendToServer(new GrappleRopePacket(0, false, -1, 0, 0, 0));
     }
 
     public static void handleServer(GrappleRopePacket pkt, IPayloadContext ctx) {
@@ -70,16 +69,61 @@ public record GrappleRopePacket(
             if (!(ctx.player() instanceof ServerPlayer sender)) {
                 return;
             }
+
             GrappleRopePacket broadcast = new GrappleRopePacket(
-                    sender.getId(), pkt.hooked, pkt.targetEntityId, pkt.anchorX, pkt.anchorY, pkt.anchorZ
+                    sender.getId(),
+                    pkt.hooked,
+                    pkt.targetEntityId,
+                    pkt.anchorX,
+                    pkt.anchorY,
+                    pkt.anchorZ
             );
+
+            if (pkt.hooked) {
+                ACTIVE_ROPES.put(sender.getUUID(), broadcast);
+            } else {
+                ACTIVE_ROPES.remove(sender.getUUID());
+            }
+
             PacketDistributor.sendToPlayersTrackingEntity(sender, broadcast);
         });
     }
 
     public static void handleClient(GrappleRopePacket pkt, IPayloadContext ctx) {
         ctx.enqueueWork(() -> GrappleClient.updateRemoteRope(
-                pkt.playerId, pkt.hooked, pkt.targetEntityId, pkt.anchorX, pkt.anchorY, pkt.anchorZ
+                pkt.playerId,
+                pkt.hooked,
+                pkt.targetEntityId,
+                pkt.anchorX,
+                pkt.anchorY,
+                pkt.anchorZ
         ));
+    }
+
+    @SubscribeEvent
+    public static void onStartTracking(PlayerEvent.StartTracking event) {
+        if (!(event.getEntity() instanceof ServerPlayer viewer)) {
+            return;
+        }
+        if (!(event.getTarget() instanceof ServerPlayer tracked)) {
+            return;
+        }
+
+        GrappleRopePacket active = ACTIVE_ROPES.get(tracked.getUUID());
+        if (active != null && active.hooked()) {
+            PacketDistributor.sendToPlayer(viewer, active);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        UUID uuid = event.getEntity().getUUID();
+        GrappleRopePacket removed = ACTIVE_ROPES.remove(uuid);
+        if (removed != null && event.getEntity() instanceof ServerPlayer departed) {
+            GrappleRopePacket release = new GrappleRopePacket(
+                    departed.getId(), false, -1, 0, 0, 0
+            );
+            PacketDistributor.sendToPlayersTrackingEntity(departed, release);
+        }
     }
 }

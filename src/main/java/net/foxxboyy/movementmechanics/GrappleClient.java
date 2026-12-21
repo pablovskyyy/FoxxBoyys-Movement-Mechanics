@@ -49,7 +49,6 @@ import org.slf4j.Logger;
 
 import java.lang.reflect.Field;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -60,7 +59,7 @@ import java.util.Optional;
 )
 public class GrappleClient {
 
-    /** A mob/player (entity), a snapBlocks block, or a plain block point (both null). */
+    /** A mob (entity), a snapBlocks block, or a plain block point (both null). */
     private record Target(Vec3 point, Entity entity, BlockPos block) {
         boolean isEntity() {
             return entity != null;
@@ -195,12 +194,14 @@ public class GrappleClient {
     }
 
     private static boolean canTargetEntity(LocalPlayer player, Entity entity) {
-        if (!(entity instanceof LivingEntity) || entity == player || !entity.isAlive() || entity.isSpectator()) {
+        if (!(entity instanceof LivingEntity)
+                || entity instanceof Player
+                || entity == player
+                || !entity.isAlive()
+                || entity.isSpectator()) {
             return false;
         }
-        return entity instanceof Player
-                ? Config.GRAPPLE_PLAYER_ENABLED.get()
-                : Config.GRAPPLE_MOB_ENABLED.get();
+        return Config.GRAPPLE_MOB_ENABLED.get();
     }
 
     private static boolean isLookingAtTarget(LocalPlayer player, Entity target) {
@@ -414,7 +415,6 @@ public class GrappleClient {
         Vec3 target = preview.isEntity()
                 ? entityAnchor(preview.entity(), entityPartial)
                 : SableCompat.toRender(level, preview.point(), entityPartial);
-        // No smoothing on ships, or the dot would trail behind a moving one
         isEntity |= !preview.isEntity() && SableCompat.onSubLevel(level, preview.point());
 
         if (dotDisplay == null || isEntity || dotDisplayIsEntity || dotDisplay.distanceToSqr(target) > 32.0 * 32.0) {
@@ -540,7 +540,10 @@ public class GrappleClient {
         if (hookedEntity == null) {
             return true;
         }
-        if (!hookedEntity.isAlive() || hookedEntity.isRemoved() || hookedEntity.level() != player.level()) {
+        if (hookedEntity instanceof Player
+                || !hookedEntity.isAlive()
+                || hookedEntity.isRemoved()
+                || hookedEntity.level() != player.level()) {
             return false;
         }
         double maxRange = effectiveRange() * 1.35;
@@ -599,7 +602,8 @@ public class GrappleClient {
         anchor = point;
         anchorRaw = raw;
         anchorCarry = Vec3.ZERO;
-        initialAttachSpeed = Math.min(player.getDeltaMovement().length(), effectiveMaxSpeed());
+        double armorMult = ArmorMomentum.buildUpMultiplier(player);
+        initialAttachSpeed = Math.min(player.getDeltaMovement().length(), effectiveMaxSpeed(armorMult));
         ropeLimit = distance;
         if (hookedBlock != null) {
             ropeTarget = Math.min(distance, Config.GRAPPLE_BLOCK_STOP_DISTANCE.get());
@@ -636,8 +640,8 @@ public class GrappleClient {
         wasSliceReady = false;
         clearPending();
 
-        // Cap the speed relative to the ship, so letting go of a fast one keeps its speed
-        Vec3 v = capVelocity(player, player.getDeltaMovement().subtract(anchorCarry)).add(anchorCarry);
+        double armorMult = ArmorMomentum.buildUpMultiplier(player);
+        Vec3 v = capVelocity(player, player.getDeltaMovement().subtract(anchorCarry), armorMult).add(anchorCarry);
         anchorCarry = Vec3.ZERO;
         player.setDeltaMovement(v);
         if (!player.isFallFlying()) {
@@ -678,7 +682,7 @@ public class GrappleClient {
                 Vec3 moved = SableCompat.toWorld(player.level(), anchorRaw);
                 Vec3 step = moved.subtract(anchor);
                 anchor = moved;
-                if (step.lengthSqr() < 64.0) { // ignore teleports
+                if (step.lengthSqr() < 64.0) {
                     anchorCarry = step;
                 }
             }
@@ -686,9 +690,10 @@ public class GrappleClient {
 
         player.fallDistance = 0;
 
+        double armorMult = ArmorMomentum.buildUpMultiplier(player);
         double speedScale = Config.GRAPPLE_SPEED_SCALE.get();
-        double velocityBoost = 1.0 + initialAttachSpeed * Config.GRAPPLE_INITIAL_VELOCITY_WEIGHT.get() * 0.5;
-        double reel = Config.GRAPPLE_REEL_SPEED.get() * speedScale * PULL_SPEED_MULT
+        double velocityBoost = 1.0 + initialAttachSpeed * Config.GRAPPLE_INITIAL_VELOCITY_WEIGHT.get() * 0.5 * armorMult;
+        double reel = Config.GRAPPLE_REEL_SPEED.get() * speedScale * PULL_SPEED_MULT * armorMult
                 * (hookedBlock != null ? Config.GRAPPLE_BLOCK_PULL_SPEED.get() : velocityBoost);
         boolean reeling = ropeLimit > ropeTarget + 1.0E-6;
 
@@ -703,8 +708,6 @@ public class GrappleClient {
             player.move(MoverType.SELF, r.scale((ropeLimit - d) / d));
         }
 
-        // Swing physics work on the velocity relative to the ship. Vanilla friction also
-        // slowed the ship's share of it last tick, so give that back first.
         Vec3 v = player.getDeltaMovement();
         if (!player.onGround()) {
             v = v.add(anchorCarry.multiply(
@@ -762,14 +765,17 @@ public class GrappleClient {
 
         if (player.isFallFlying()) {
             double speed = v.length();
-            double boosted = Math.min(speed + Config.GRAPPLE_ELYTRA_BOOST.get(), Config.GRAPPLE_ELYTRA_MAX_SPEED.get());
+            double boosted = Math.min(
+                    speed + Config.GRAPPLE_ELYTRA_BOOST.get() * armorMult,
+                    Config.GRAPPLE_ELYTRA_MAX_SPEED.get() * armorMult
+            );
             if (boosted > speed) {
                 Vec3 heading = speed > 0.1 ? v.scale(1.0 / speed) : anchor.subtract(center(player)).normalize();
                 v = heading.scale(boosted);
             }
         }
 
-        player.setDeltaMovement(capVelocity(player, v).add(anchorCarry));
+        player.setDeltaMovement(capVelocity(player, v, armorMult).add(anchorCarry));
         turnWithRope(player);
     }
 
@@ -811,12 +817,14 @@ public class GrappleClient {
         player.turn(viewYawRate * ticks / 0.15, viewPitchRate * ticks / 0.15);
     }
 
-    private static double effectiveMaxSpeed() {
-        return Config.GRAPPLE_MAX_SPEED.get() * Config.GRAPPLE_SPEED_SCALE.get() * MAX_SPEED_MULT;
+    private static double effectiveMaxSpeed(double armorMult) {
+        return Config.GRAPPLE_MAX_SPEED.get() * Config.GRAPPLE_SPEED_SCALE.get() * MAX_SPEED_MULT * armorMult;
     }
 
-    private static Vec3 capVelocity(LocalPlayer player, Vec3 v) {
-        double max = player.isFallFlying() ? Math.max(GLIDE_MAX_SPEED, effectiveMaxSpeed()) : effectiveMaxSpeed();
+    private static Vec3 capVelocity(LocalPlayer player, Vec3 v, double armorMult) {
+        double max = player.isFallFlying()
+                ? Math.max(GLIDE_MAX_SPEED * armorMult, effectiveMaxSpeed(armorMult))
+                : effectiveMaxSpeed(armorMult);
         double speed = v.length();
         return speed > max && speed > 1.0E-6 ? v.scale(max / speed) : v;
     }
@@ -842,7 +850,7 @@ public class GrappleClient {
                 ? SableCompat.toWorld(level, blockHit.getLocation()).distanceToSqr(eye)
                 : rangeSq;
 
-        if (Config.GRAPPLE_MOB_ENABLED.get() || Config.GRAPPLE_PLAYER_ENABLED.get()) {
+        if (Config.GRAPPLE_MOB_ENABLED.get()) {
             Entity entityTarget = findEntityTarget(level, player, eye, look, range, blockDistSq);
             if (entityTarget != null) {
                 lockedPreview = null;
@@ -1219,26 +1227,27 @@ public class GrappleClient {
             }
             if (!REMOTE_ROPES.isEmpty()) {
                 Level level = player.level();
-                Iterator<Map.Entry<Integer, RemoteRope>> it =
-                        REMOTE_ROPES.entrySet().iterator();
 
-                while (it.hasNext()) {
-                    Map.Entry<Integer, RemoteRope> entry = it.next();
-
-                    Entity owner = level.getEntity(entry.getKey());
-
-                    if (!(owner instanceof Player remotePlayer) || !remotePlayer.isAlive()) {
-                        it.remove();
+                for (Map.Entry<Integer, RemoteRope> entry : REMOTE_ROPES.entrySet()) {
+                    int ownerId = entry.getKey();
+                    if (ownerId == player.getId()) {
                         continue;
                     }
+
+                    Entity owner = level.getEntity(ownerId);
+                    if (!(owner instanceof Player remotePlayer) || !remotePlayer.isAlive() || remotePlayer.isRemoved()) {
+                        continue;
+                    }
+
                     RemoteRope rope = entry.getValue();
                     Vec3 end = SableCompat.toRender(level, rope.anchor(), partial);
                     if (rope.targetEntityId() != -1) {
                         Entity target = level.getEntity(rope.targetEntityId());
-                        if (target != null && target.isAlive()) {
+                        if (target != null && target.isAlive() && target.level() == level) {
                             end = entityAnchor(target, entityPartial);
                         }
                     }
+
                     Vec3 start = remotePlayer.getPosition(partial).add(0, remotePlayer.getBbHeight() * 0.65, 0);
                     if (end.distanceToSqr(start) >= 1.0E-6) {
                         ribbon(consumer, matrix, start, end, cam);
@@ -1444,6 +1453,12 @@ public class GrappleClient {
         vertex(consumer, matrix, (float) (from.x - side.x), (float) (from.y - side.y), (float) (from.z - side.z), r, g, b, a);
         vertex(consumer, matrix, (float) (to.x - side.x), (float) (to.y - side.y), (float) (to.z - side.z), r, g, b, a);
         vertex(consumer, matrix, (float) (to.x + side.x), (float) (to.y + side.y), (float) (to.z + side.z), r, g, b, a);
+
+        Vec3 crossSide = direction.cross(side).normalize().scale(halfWidth * 0.65);
+        vertex(consumer, matrix, (float) (from.x + crossSide.x), (float) (from.y + crossSide.y), (float) (from.z + crossSide.z), r, g, b, a);
+        vertex(consumer, matrix, (float) (from.x - crossSide.x), (float) (from.y - crossSide.y), (float) (from.z - crossSide.z), r, g, b, a);
+        vertex(consumer, matrix, (float) (to.x - crossSide.x), (float) (to.y - crossSide.y), (float) (to.z - crossSide.z), r, g, b, a);
+        vertex(consumer, matrix, (float) (to.x + crossSide.x), (float) (to.y + crossSide.y), (float) (to.z + crossSide.z), r, g, b, a);
     }
 
     private static void vertex(VertexConsumer consumer, Matrix4f matrix,
