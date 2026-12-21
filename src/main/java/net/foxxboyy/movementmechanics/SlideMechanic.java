@@ -1,0 +1,122 @@
+package net.foxxboyy.movementmechanics;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.Player;
+
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+
+@EventBusSubscriber(modid = "foxxboyysmovementmechanics")
+public class SlideMechanic {
+
+    // Tuning constants (move to Config if you want server config sliders)
+    public static final double SLIDE_DAMAGE_MIN_SPEED = 0.35;
+    private static final double SLIDE_BASE_DAMAGE = 2.0;
+    private static final double SLIDE_DAMAGE_PER_SPEED = 10.0;
+    private static final double SLIDE_MAX_DAMAGE = 24.0;
+    private static final double MAX_TACKLE_DISTANCE = 3.2;
+
+    // player -> ticks spent sliding
+    private static final Map<UUID, Integer> SLIDING = new HashMap<>();
+
+    public static void startSlide(ServerPlayer player) {
+        if (!player.isAlive()
+                || player.isSpectator()
+                || player.isPassenger()
+                || player.isInWater()
+                || (Config.SLIDE_REQUIRES_GROUND.get() && !player.onGround())) {
+            return;
+        }
+
+        SLIDING.put(player.getUUID(), 0);
+        player.setPose(Pose.SWIMMING);
+    }
+
+    public static void stopSlide(ServerPlayer player) {
+        SLIDING.remove(player.getUUID());
+    }
+
+    public static void handleSlideTackle(ServerPlayer player, int entityId, double clientSpeed) {
+        if (!SLIDING.containsKey(player.getUUID())) {
+            return;
+        }
+        if (!player.isAlive() || player.isSpectator() || player.isPassenger()) {
+            return;
+        }
+
+        ServerLevel level = player.serverLevel();
+        Entity target = level.getEntity(entityId);
+        if (!(target instanceof LivingEntity living) || target instanceof Player || !living.isAlive()) {
+            return;
+        }
+
+        if (player.distanceTo(living) > MAX_TACKLE_DISTANCE) {
+            return;
+        }
+
+        double speed = Math.max(player.getDeltaMovement().horizontalDistance(), Math.max(0.0, clientSpeed));
+        if (speed < SLIDE_DAMAGE_MIN_SPEED) {
+            return;
+        }
+
+        if (living.invulnerableTime > 0) {
+            return;
+        }
+
+        float damage = (float) Math.min(
+                SLIDE_MAX_DAMAGE,
+                SLIDE_BASE_DAMAGE + (speed - SLIDE_DAMAGE_MIN_SPEED) * SLIDE_DAMAGE_PER_SPEED
+        );
+
+        living.hurt(player.damageSources().playerAttack(player), damage);
+        level.playSound(
+                null,
+                living.getX(), living.getY(), living.getZ(),
+                SoundEvents.PLAYER_ATTACK_STRONG,
+                SoundSource.PLAYERS,
+                0.75F,
+                1.1F
+        );
+    }
+
+    @SubscribeEvent
+    public static void onPlayerTick(PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+
+        UUID id = player.getUUID();
+        Integer ticks = SLIDING.get(id);
+        if (ticks == null) {
+            return;
+        }
+
+        if (ticks >= Config.MAX_SLIDE_TICKS.get()
+                || !player.isAlive()
+                || player.isInWater()) {
+            stopSlide(player);
+            return;
+        }
+
+        SLIDING.put(id, ticks + 1);
+        player.setPose(Pose.SWIMMING);
+    }
+
+    @SubscribeEvent
+    public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        SLIDING.remove(event.getEntity().getUUID());
+    }
+}
