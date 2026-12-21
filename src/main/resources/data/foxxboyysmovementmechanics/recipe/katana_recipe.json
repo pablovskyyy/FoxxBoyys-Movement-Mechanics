@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "N  ",
+    "N  ",
+    "B  "
+  ],
+  "key": {
+    "B": { "item": "minecraft:breeze_rod" },
+    "N": { "item": "minecraft:netherite_ingot" },
+    "N": { "item": "minecraft:netherite_ingot" }
+  },
+  "result": {
+    "id": "foxxboyysmovementmechanics:katana",
+    "count": 1
+  }
+}
