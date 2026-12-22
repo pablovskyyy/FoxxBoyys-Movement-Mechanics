@@ -72,6 +72,10 @@ public record GrappleRopePacket(
         return TYPE;
     }
 
+    static GrappleRopePacket activeRope(UUID playerUuid) {
+        return ACTIVE_ROPES.get(playerUuid);
+    }
+
     public static boolean isPlayerHookedServer(UUID playerUuid) {
         GrappleRopePacket pkt = ACTIVE_ROPES.get(playerUuid);
         return pkt != null && pkt.hooked();

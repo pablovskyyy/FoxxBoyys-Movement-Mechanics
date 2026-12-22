@@ -31,10 +31,12 @@ public class SlideDimensions {
                 && !player.isInWater()
                 && !player.isSwimming()) {
 
-            event.setNewSize(EntityDimensions.fixed(
-                    0.6F,
-                    (float) Config.SLIDE_HITBOX_HEIGHT.get()
-            ));
+            try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
+                event.setNewSize(EntityDimensions.fixed(
+                        0.6F,
+                        (float) Config.SLIDE_HITBOX_HEIGHT.get()
+                ));
+            }
         }
     }
 }

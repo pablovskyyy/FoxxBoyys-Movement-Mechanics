@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -70,7 +71,7 @@ public class SlideClient {
     // Slide
     private static boolean sliding = false;
     private static boolean airborne = false;
-    private static boolean previousSprintDown = false;
+    private static boolean previousSlideDown = false;
     private static boolean previousOnGround = false;
     private static Vec3 slideVelocity = Vec3.ZERO;
     private static double startSpeed = 0;
@@ -95,6 +96,11 @@ public class SlideClient {
     // Only then may strafing (A/D in the air) add speed.
     private static boolean strafeJump = false;
     private static int groundTicks = 0;
+    private static int airJumpsUsed = 0;
+    private static int ticksSinceJumpPress = 1000;
+
+    // How close to landing jump has to be pressed when bunny hops need timing
+    private static final int HOP_TIMING_TICKS = 3;
 
     // Distance moved during the previous tick, plus a few ticks before it.
     // Vanilla zeroes the part of the velocity that hits a wall, so the history
@@ -149,6 +155,14 @@ public class SlideClient {
                 player.setPos(player.getX(), player.getY() + lift, player.getZ());
                 return;
             }
+        }
+    }
+
+    // Holding crouch to slide must not also sneak, which would stop you at edges and block wall runs
+    @SubscribeEvent
+    public static void onSlideInput(MovementInputUpdateEvent event) {
+        if (sliding && event.getEntity() instanceof LocalPlayer) {
+            event.getInput().shiftKeyDown = false;
         }
     }
 
@@ -223,6 +237,7 @@ public class SlideClient {
         boolean jumpDown = mc.screen == null && mc.options.keyJump.isDown();
         boolean jumpPressed = jumpDown && !previousJumpDown;
         previousJumpDown = jumpDown;
+        ticksSinceJumpPress = jumpPressed ? 0 : Math.min(1000, ticksSinceJumpPress + 1);
 
         if (!enabled) {
             impactVy = player.getDeltaMovement().y; // for the landing camera effects
@@ -256,7 +271,8 @@ public class SlideClient {
             resetWallState();
             fallTicks = 0;
 
-            double lift = lift();
+            // Only the katana rope swings with custom gravity; the other hooks do their own
+            double lift = GrappleStyle.current() == GrappleStyle.KATANA ? lift() : 0;
 
             if (lift != 0 && !player.onGround()) {
                 Vec3 d = player.getDeltaMovement();
@@ -266,6 +282,18 @@ public class SlideClient {
             stepOverLedge(player, player.getDeltaMovement());
             impactVy = player.getDeltaMovement().y;
             return;
+        }
+
+        // ---- Vaulting and climbing ----
+        if (airOk && !wallRunning && !sliding && ModeMovement.mantle(player, mc, jumpDown)) {
+            momentumActive = false;
+            fallTicks = 0;
+            impactVy = player.getDeltaMovement().y;
+            return;
+        }
+
+        if (player.onGround() || wallRunning) {
+            airJumpsUsed = 0;
         }
 
         // ---- Gravity: Karlson is floatier on the way up, but a fall keeps speeding up ----
@@ -305,6 +333,8 @@ public class SlideClient {
             fallTicks = 0;
         }
 
+        ModeMovement.parachute(player, jumpPressed, airOk);
+
         impactVy = player.getDeltaMovement().y;
 
         // ---- Wall jump: only off the wall you are currently running on ----
@@ -340,6 +370,39 @@ public class SlideClient {
                     launch.z
             );
             player.fallDistance = 0;
+            return;
+        }
+
+        // ---- Double jump ----
+        if (Config.doubleJump()
+                && airOk
+                && jumpPressed
+                && !wallRunning
+                && !player.onGround()
+                && airJumpsUsed < Config.AIR_JUMPS.get()) {
+
+            airJumpsUsed++;
+
+            Vec3 d = player.getDeltaMovement();
+            Vec3 flat = sliding ? slideVelocity : momentumActive ? momentum : new Vec3(d.x, 0, d.z);
+            Vec3 wish = wishDirection(player, mc);
+
+            // A held direction redirects the jump
+            if (wish != null) {
+                flat = wish.scale(Math.max(flat.horizontalDistance(), 0.2));
+            }
+
+            if (sliding) {
+                slideVelocity = flat;
+            } else {
+                momentum = flat;
+                momentumActive = true;
+            }
+
+            player.setDeltaMovement(flat.x, velocityForHeight(Config.AIR_JUMP_HEIGHT.get()), flat.z);
+            player.fallDistance = 0;
+            fallTicks = 0;
+            ModeMovement.sendFallReset();
             return;
         }
 
@@ -385,7 +448,7 @@ public class SlideClient {
                 runDir = best.runDir();
                 runSpeed = Math.min(
                         best.speed() * Config.WALL_RUN_SPEED_MULTIPLIER.get() * armorMult,
-                        Config.MAX_SPEED.get()
+                        Config.maxSpeed()
                 );
                 runVy = Math.max(0.0, Math.min(player.getDeltaMovement().y, 0.15));
                 runTicks = 0;
@@ -457,6 +520,7 @@ public class SlideClient {
                 && mc.screen == null
                 && mc.options.keyUp.isDown()
                 && !player.isSprinting()
+                && !ModeMovement.isProne()
                 && !player.isShiftKeyDown()
                 && !player.isUsingItem()
                 && !player.isInWater()
@@ -484,9 +548,9 @@ public class SlideClient {
 
         Minecraft mc = Minecraft.getInstance();
 
-        boolean sprintDown = mc.options.keySprint.isDown();
-        boolean pressed = sprintDown && !previousSprintDown;
-        previousSprintDown = sprintDown;
+        boolean slideDown = mc.options.keyShift.isDown(); // slides use the crouch key
+        boolean pressed = slideDown && !previousSlideDown;
+        previousSlideDown = slideDown;
 
         boolean onGround = player.onGround();
         boolean wasOnGround = previousOnGround;
@@ -561,7 +625,9 @@ public class SlideClient {
 
             boolean keepForHop = Config.BUNNY_HOP.get()
                     && onGround
-                    && (jumpHeld || (inGrace && wishDirection(player, mc) != null));
+                    && (Config.BUNNY_HOP_NEEDS_TIMING.get()
+                    ? ticksSinceJumpPress <= HOP_TIMING_TICKS
+                    : jumpHeld || (inGrace && wishDirection(player, mc) != null));
 
             if ((onGround && !keepForHop)
                     || !player.isAlive()
@@ -575,6 +641,11 @@ public class SlideClient {
         // ---- Normal jump from the ground ----
         boolean leftGroundUp = wasOnGround && !onGround && player.getDeltaMovement().y > 0;
 
+        // With slide jumping off, a jump ends the slide and is handled as a normal jump
+        if (sliding && !airborne && leftGroundUp && !Config.SLIDE_JUMP_ENABLED.get()) {
+            stop();
+        }
+
         if (!sliding
                 && !wallRunning
                 && leftGroundUp
@@ -584,6 +655,14 @@ public class SlideClient {
             strafeJump = true;
 
             boolean addsSpeed = Config.NORMAL_JUMP_ADDS_SPEED.get();
+
+            // A badly timed hop drops you back to running speed
+            if (Config.BUNNY_HOP_NEEDS_TIMING.get() && ticksSinceJumpPress > HOP_TIMING_TICKS) {
+                double limit = Config.groundLimit();
+                if (prevMove.horizontalDistance() > limit) {
+                    prevMove = prevMove.scale(limit / prevMove.horizontalDistance());
+                }
+            }
 
             if (!addsSpeed) {
                 Vec3 d0 = player.getDeltaMovement();
@@ -611,9 +690,16 @@ public class SlideClient {
         }
 
         // ---- Slide ----
+        if (sliding && !Config.SLIDE_ENABLED.get()) {
+            stop();
+            return;
+        }
+
         if (!sliding) {
 
             if (pressed
+                    && Config.SLIDE_ENABLED.get()
+                    && !ModeMovement.isProne()
                     && !wallRunning
                     && mc.screen == null
                     && moved >= Config.START_SPEED.get()
@@ -629,7 +715,7 @@ public class SlideClient {
                     double boostScale = 1.0 + (Config.BOOST.get() - 1.0) * armorMult;
                     double boosted = current * boostScale + Config.SLIDE_BOOST_ADD.get() * armorMult;
                     // The boost can't take you past maxSpeed, but never slows you down either
-                    boosted = Math.max(current, Math.min(boosted, Config.MAX_SPEED.get()));
+                    boosted = Math.max(current, Math.min(boosted, Config.maxSpeed()));
 
                     if (current > 1.0E-6) {
                         slideVelocity = slideVelocity.scale(boosted / current);
@@ -646,7 +732,7 @@ public class SlideClient {
             return;
         }
 
-        if (Config.SLIDE_REQUIRES_HOLD.get() && !sprintDown) {
+        if (Config.SLIDE_REQUIRES_HOLD.get() && !slideDown) {
             stop(true);
             return;
         }
@@ -661,7 +747,7 @@ public class SlideClient {
 
                 double boosted = Math.min(
                         current + Config.JUMP_ADD.get() * armorMult,
-                        Config.MAX_SPEED.get()
+                        Config.maxSpeed()
                 );
                 slideVelocity = slideVelocity.scale(boosted / current);
                 airborne = true;
@@ -693,7 +779,7 @@ public class SlideClient {
 
             double transfer = Config.STAIR_SLIDE_TRANSFER.get() * armorMult;
 
-            if (transfer != 0 && !wasOnGround && impactVy < -0.1) {
+            if (Config.STAIR_SLIDE_ENABLED.get() && transfer != 0 && !wasOnGround && impactVy < -0.1) {
 
                 BlockState state = player.level().getBlockState(player.getOnPos());
 
@@ -710,7 +796,7 @@ public class SlideClient {
 
             airborne = false;
 
-            if (!sprintDown) {
+            if (!slideDown) {
                 stop();
                 return;
             }
@@ -737,7 +823,7 @@ public class SlideClient {
     }
 
     private static void checkSlideMobDamage(LocalPlayer player) {
-        if (GrappleClient.getHookedMob() != null) {
+        if (!Config.SLIDE_TACKLE_ENABLED.get() || GrappleClient.getHookedMob() != null) {
             return;
         }
 
@@ -937,7 +1023,7 @@ public class SlideClient {
     private static Vec3 capSpeed(Vec3 v) {
 
         double length = v.horizontalDistance();
-        double cap = Config.MAX_SPEED.get();
+        double cap = Config.maxSpeed();
 
         if (length > cap && length > 1.0E-6) {
             return new Vec3(v.x * cap / length, 0, v.z * cap / length);
@@ -1025,7 +1111,7 @@ public class SlideClient {
             return velocity;
         }
 
-        double steer = Config.AIR_STEER.get();
+        double steer = Config.AIR_STEER_ENABLED.get() ? Config.AIR_STEER.get() : 0.0;
 
         double newX = velocity.x + wish.x * steer;
         double newZ = velocity.z + wish.z * steer;
@@ -1038,7 +1124,7 @@ public class SlideClient {
 
         Vec3 steered = new Vec3(newX / newLength * speed, 0, newZ / newLength * speed);
 
-        boolean forwardAndSide = mc.options.keyUp.isDown()
+        boolean forwardAndSide = (mc.options.keyUp.isDown() || !Config.STRAFE_NEEDS_FORWARD.get())
                 && !mc.options.keyDown.isDown()
                 && mc.options.keyLeft.isDown() != mc.options.keyRight.isDown();
 
@@ -1046,7 +1132,7 @@ public class SlideClient {
             return steered;
         }
 
-        double cap = Config.MAX_SPEED.get();
+        double cap = Config.maxSpeed();
 
         if (speed >= cap) {
             return steered;
@@ -1092,13 +1178,15 @@ public class SlideClient {
         slideVelocity = Vec3.ZERO;
         slideHitCooldownMs.clear();
         boostCooldown = 0;
-        previousSprintDown = false;
+        previousSlideDown = false;
         previousOnGround = false;
         previousJumpDown = false;
         lastMove = Vec3.ZERO;
         fallTicks = 0;
         impactVy = 0;
         strafeJump = false;
+        airJumpsUsed = 0;
+        ticksSinceJumpPress = 1000;
         resetWallState();
     }
-}
+}

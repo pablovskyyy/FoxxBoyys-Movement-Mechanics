@@ -98,6 +98,12 @@ public record SlidePacket(boolean start) implements CustomPacketPayload {
                 TacklePacket.STREAM_CODEC,
                 TacklePacket::handle
         );
+
+        registrar.playToServer(
+                MoveStatePacket.TYPE,
+                MoveStatePacket.STREAM_CODEC,
+                MoveStatePacket::handle
+        );
     }
 
     private static void handle(SlidePacket packet, IPayloadContext context) {

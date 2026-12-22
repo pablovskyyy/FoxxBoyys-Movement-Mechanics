@@ -94,7 +94,7 @@ final class SableCompat {
         return true;
     }
 
-    private static boolean hitsShip(Level level, Entity entity, AABB box, Pose3dc pose) {
+    static boolean hitsShip(Level level, Entity entity, AABB box, Pose3dc pose) {
         Vec3 center = box.getCenter();
         Vec3 local = pose.transformPositionInverse(center);
 

@@ -51,21 +51,26 @@ public record GrappleSwapPacket(boolean toSword, double clientSpeed) implements 
                 return;
             }
 
-            if (pkt.toSword) {
-                if (GrappleSwordSwap.isSliceSword(player.getMainHandItem())) {
-                    return; // already swapped
-                }
+            try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
+                if (pkt.toSword) {
+                    if (GrappleStyle.current() != GrappleStyle.KATANA) {
+                        return; // no slicing in this preset
+                    }
+                    if (GrappleSwordSwap.isSliceSword(player.getMainHandItem())) {
+                        return; // already swapped
+                    }
 
-                double speed = Math.max(player.getDeltaMovement().length(), Math.max(0.0, pkt.clientSpeed));
-                double minSpeed = Config.SPEC.isLoaded() ? Config.GRAPPLE_SLICE_MIN_SPEED.get() : 0.35;
-                if (speed < minSpeed) {
-                    return;
-                }
+                    double speed = Math.max(player.getDeltaMovement().length(), Math.max(0.0, pkt.clientSpeed));
+                    double minSpeed = Config.SPEC.isLoaded() ? Config.GRAPPLE_SLICE_MIN_SPEED.get() : 0.35;
+                    if (speed < minSpeed) {
+                        return;
+                    }
 
-                // apply() does nothing unless the player is actually holding the grapple
-                GrappleSwordSwap.apply(player, GrappleSwordSwap.sharpnessForSpeed(speed, minSpeed));
-            } else {
-                GrappleSwordSwap.restore(player);
+                    // apply() does nothing unless the player is actually holding the grapple
+                    GrappleSwordSwap.apply(player, GrappleSwordSwap.sharpnessForSpeed(speed, minSpeed));
+                } else {
+                    GrappleSwordSwap.restore(player);
+                }
             }
         });
     }

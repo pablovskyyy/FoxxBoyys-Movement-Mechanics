@@ -26,4 +26,5 @@ public class KeyBinds {
     public static void register(RegisterKeyMappingsEvent event) {
         event.register(TOGGLE);
     }
+
 }

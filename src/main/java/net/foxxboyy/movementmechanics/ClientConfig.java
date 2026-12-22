@@ -1,5 +1,9 @@
 package net.foxxboyy.movementmechanics;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /**
@@ -11,14 +15,14 @@ public class ClientConfig {
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
     public static final class DoubleSetting {
-        private final ModConfigSpec.DoubleValue value;
+        private final ModConfigSpec.DoubleValue[] values; // one per mode, or a single shared one
 
-        private DoubleSetting(ModConfigSpec.DoubleValue value) {
-            this.value = value;
+        private DoubleSetting(ModConfigSpec.DoubleValue... values) {
+            this.values = values;
         }
 
         public double get() {
-            return value.get();
+            return values[values.length == 1 ? 0 : Config.mode().ordinal()].get();
         }
     }
 
@@ -35,14 +39,14 @@ public class ClientConfig {
     }
 
     public static final class BoolSetting {
-        private final ModConfigSpec.BooleanValue value;
+        private final ModConfigSpec.BooleanValue[] values; // one per mode, or a single shared one
 
-        private BoolSetting(ModConfigSpec.BooleanValue value) {
-            this.value = value;
+        private BoolSetting(ModConfigSpec.BooleanValue... values) {
+            this.values = values;
         }
 
         public boolean get() {
-            return value.get();
+            return values[values.length == 1 ? 0 : Config.mode().ordinal()].get();
         }
     }
 
@@ -74,6 +78,22 @@ public class ClientConfig {
         return new StringSetting(BUILDER.comment(comment).define(name, def));
     }
 
+    private static final List<Consumer<MovementMode>> CAMERA = new ArrayList<>();
+
+    private static DoubleSetting cameraDbl(String name, String comment, double min, double max, double def) {
+        ModConfigSpec.DoubleValue[] values = new ModConfigSpec.DoubleValue[MovementMode.values().length];
+        CAMERA.add(mode -> values[mode.ordinal()] = BUILDER.comment(comment)
+                .defineInRange(name, ModePresets.get(mode, name, def).doubleValue(), min, max));
+        return new DoubleSetting(values);
+    }
+
+    private static BoolSetting cameraBool(String name, String comment, boolean def) {
+        ModConfigSpec.BooleanValue[] values = new ModConfigSpec.BooleanValue[MovementMode.values().length];
+        CAMERA.add(mode -> values[mode.ordinal()] = BUILDER.comment(comment)
+                .define(name, ModePresets.get(mode, name, def).booleanValue()));
+        return new BoolSetting(values);
+    }
+
     // Camera
     public static final DoubleSetting FOV_SPEED_BOOST;
     public static final DoubleSetting FOV_BOOST_START_SPEED;
@@ -101,7 +121,6 @@ public class ClientConfig {
     public static final BoolSetting DOT_ENABLED;
     public static final DoubleSetting DOT_SIZE;
     public static final IntSetting DOT_SIDES;
-    public static final DoubleSetting DOT_SMOOTH_RATE;
     public static final StringSetting DOT_COLOR;
     public static final IntSetting DOT_ALPHA;
 
@@ -121,68 +140,73 @@ public class ClientConfig {
     public static final StringSetting MOB_INDICATOR_SLICE_COLOR;
     public static final IntSetting MOB_INDICATOR_SLICE_ALPHA;
 
+    public static final BoolSetting PRESET_KEYBINDS;
     public static final ModConfigSpec SPEC;
 
     static {
-        BUILDER.push("camera");
 
-        FOV_SPEED_BOOST = dbl("fovSpeedBoost",
+        FOV_SPEED_BOOST = cameraDbl("fovSpeedBoost",
                 "Extra field of view (degrees) at top speed. 0 = off",
                 0.0, 60.0, 20.0);
 
-        FOV_BOOST_START_SPEED = dbl("fovBoostStartSpeed",
+        FOV_BOOST_START_SPEED = cameraDbl("fovBoostStartSpeed",
                 "The field of view starts widening above this speed (blocks per tick) and is widest at maxSpeed",
                 0.0, 3.0, 0.3);
 
-        CAMERA_FALL_LAG = dbl("cameraFallLag",
+        CAMERA_FALL_LAG = cameraDbl("cameraFallLag",
                 "How far (blocks) the camera trails above you while you fall fast. 0 = off",
                 0.0, 2.0, 0.6);
 
-        CAMERA_LAND_DIP = dbl("cameraLandDip",
+        CAMERA_LAND_DIP = cameraDbl("cameraLandDip",
                 "How far (blocks) the camera dips when you land hard before easing back. 0 = off",
                 0.0, 2.0, 0.6);
 
-        LAND_PITCH = dbl("landPitch",
+        LAND_PITCH = cameraDbl("landPitch",
                 "Camera pitch kick (degrees, looking down) when landing hard. 0 = off",
                 0.0, 30.0, 6.0);
 
-        WALL_RUN_TILT = dbl("wallRunTilt",
+        WALL_RUN_TILT = cameraDbl("wallRunTilt",
                 "Camera roll in degrees while wall running. Positive leans away from the wall (0 = off, negative = lean into it)",
                 -45.0, 45.0, 8.0);
 
-        SPEED_LINES_ENABLED = bool("speedLinesEnabled",
+        SPEED_LINES_ENABLED = cameraBool("speedLinesEnabled",
                 "Flash white speed streaks on the screen when moving fast, like in Karlson",
                 true);
 
-        SPEED_LINES_START_SPEED = dbl("speedLinesStartSpeed",
+        SPEED_LINES_START_SPEED = cameraDbl("speedLinesStartSpeed",
                 "The streaks start appearing above this speed (blocks per tick) and are strongest at maxSpeed",
                 0.0, 3.0, 0.45);
 
-        SPEED_LINES_OPACITY = dbl("speedLinesOpacity",
+        SPEED_LINES_OPACITY = cameraDbl("speedLinesOpacity",
                 "How opaque the streaks are at full strength (0 = invisible, 1 = solid white)",
                 0.0, 1.0, 0.7);
 
-        SHAKE_STRENGTH = dbl("shakeStrength",
+        SHAKE_STRENGTH = cameraDbl("shakeStrength",
                 "Strongest camera shake (degrees). 0 = off",
                 0.0, 10.0, 1.0);
 
-        SHAKE_START_SPEED = dbl("shakeStartSpeed",
+        SHAKE_START_SPEED = cameraDbl("shakeStartSpeed",
                 "The camera starts shaking above this speed (blocks per tick). Sprinting is about 0.28",
                 0.0, 6.0, 0.4);
 
-        SHAKE_FULL_SPEED = dbl("shakeFullSpeed",
+        SHAKE_FULL_SPEED = cameraDbl("shakeFullSpeed",
                 "The shake reaches full strength at this speed (blocks per tick)",
                 0.1, 6.0, 1.4);
 
-        EXPLOSION_SHAKE_STRENGTH = dbl("explosionShakeStrength",
+        EXPLOSION_SHAKE_STRENGTH = cameraDbl("explosionShakeStrength",
                 "Camera shake (degrees) from an explosion right next to you. 0 = off",
                 0.0, 20.0, 3.0);
 
-        EXPLOSION_SHAKE_RANGE = dbl("explosionShakeRange",
+        EXPLOSION_SHAKE_RANGE = cameraDbl("explosionShakeRange",
                 "Explosions farther away than this (blocks) don't shake the camera",
                 1.0, 64.0, 24.0);
 
-        BUILDER.pop();
+        for (MovementMode mode : MovementMode.values()) {
+            BUILDER.push(mode.key);
+            BUILDER.push("camera");
+            CAMERA.forEach(define -> define.accept(mode));
+            BUILDER.pop(2);
+        }
 
         BUILDER.push("rope");
 
@@ -221,10 +245,6 @@ public class ClientConfig {
         DOT_SIDES = num("dotSides",
                 "Number of sides for the aim dot disc (higher = rounder)",
                 4, 32, 12);
-
-        DOT_SMOOTH_RATE = dbl("dotSmoothRate",
-                "How quickly the aim dot catches up to its target per second. Higher = snappier",
-                1.0, 100.0, 22.0);
 
         DOT_COLOR = str("dotColor",
                 "Hex RGB color for the aim dot (e.g. #EB1E1E)",
@@ -295,6 +315,10 @@ public class ClientConfig {
                 0, 255, 235);
 
         BUILDER.pop();
+
+        PRESET_KEYBINDS = bool("presetKeybinds",
+                "Use each preset's own crouch and sprint keys while you play",
+                true);
 
         SPEC = BUILDER.build();
     }

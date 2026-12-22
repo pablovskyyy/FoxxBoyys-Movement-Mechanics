@@ -24,6 +24,9 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.client.event.ComputeFovModifierEvent;
 import net.neoforged.neoforge.client.event.sound.PlaySoundEvent;
 
 /**
@@ -148,7 +151,7 @@ public class CameraEffects {
         float fovTarget = 0;
 
         double fovStart = ClientConfig.FOV_BOOST_START_SPEED.get();
-        double fovEnd = Math.max(Config.MAX_SPEED.get(), fovStart + 0.05);
+        double fovEnd = Math.max(Config.maxSpeed(), fovStart + 0.05);
         double t = Mth.clamp((speed - fovStart) / (fovEnd - fovStart), 0.0, 1.0);
 
         fovTarget = (float) (t * ClientConfig.FOV_SPEED_BOOST.get());
@@ -229,7 +232,7 @@ public class CameraEffects {
 
         if (enabled) {
             double start = ClientConfig.SPEED_LINES_START_SPEED.get();
-            double end = Math.max(Config.MAX_SPEED.get(), start + 0.1);
+            double end = Math.max(Config.maxSpeed(), start + 0.1);
             target = (float) Mth.clamp((speed - start) / (end - start), 0.0, 1.0);
         }
 
@@ -336,6 +339,29 @@ public class CameraEffects {
         if (extra != 0) {
             event.setFOV(event.getFOV() + extra);
         }
+    }
+
+    /**
+     * Stops vanilla widening the view with the movement speed attribute, so the base view is the
+     * one set in the options. The speed boost above is added on top. Drawing a bow still zooms.
+     */
+    @SubscribeEvent
+    public static void onFovModifier(ComputeFovModifierEvent event) {
+        Player player = event.getPlayer();
+        float modifier = 1.0F;
+
+        // Battlefield 1 widens the view while sprinting: the same amount as vanilla's sprint
+        if (Config.mode() == MovementMode.REALISTIC && player.isSprinting()) {
+            modifier = 1.15F;
+        }
+
+        if (player.isUsingItem() && player.getUseItem().is(Items.BOW)) {
+            float draw = Math.min(1.0F, player.getTicksUsingItem() / 20.0F);
+            modifier -= draw * draw * 0.15F;
+        }
+
+        double effects = Minecraft.getInstance().options.fovEffectScale().get();
+        event.setNewFovModifier((float) Mth.lerp(effects, 1.0, modifier));
     }
 
     /** Draws the white speed streaks over the world, under the rest of the screen. */

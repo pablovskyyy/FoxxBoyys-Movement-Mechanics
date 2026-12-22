@@ -69,76 +69,79 @@ public record GrappleSlicePacket(int entityId, double clientSpeed) implements Cu
                 return;
             }
 
-            ServerLevel level = player.serverLevel();
-            Entity target = level.getEntity(pkt.entityId);
-            if (target == null || !target.isAlive() || target == player) {
-                return;
-            }
-            if (!(target instanceof Mob || target instanceof Animal || target instanceof Player)) {
-                return;
-            }
-            if (target instanceof Player targetPlayer) {
-                boolean allowPlayers = !Config.SPEC.isLoaded() || Config.GRAPPLE_PLAYER_ENABLED.get();
-                if (!allowPlayers || targetPlayer.isCreative() || targetPlayer.isSpectator()
-                        || !level.getServer().isPvpAllowed()) {
+            try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
+                ServerLevel level = player.serverLevel();
+                Entity target = level.getEntity(pkt.entityId);
+                if (target == null || !target.isAlive() || target == player
+                        || GrappleStyle.current() != GrappleStyle.KATANA) {
                     return;
                 }
+                if (!(target instanceof Mob || target instanceof Animal || target instanceof Player)) {
+                    return;
+                }
+                if (target instanceof Player targetPlayer) {
+                    boolean allowPlayers = !Config.SPEC.isLoaded() || Config.GRAPPLE_PLAYER_ENABLED.get();
+                    if (!allowPlayers || targetPlayer.isCreative() || targetPlayer.isSpectator()
+                            || !level.getServer().isPvpAllowed()) {
+                        return;
+                    }
+                }
+
+                if (player.distanceTo(target) > 3.25) {
+                    return;
+                }
+
+                double speed = Math.max(player.getDeltaMovement().length(), Math.max(0.0, pkt.clientSpeed));
+                double minSpeed = Config.SPEC.isLoaded() ? Config.GRAPPLE_SLICE_MIN_SPEED.get() : 0.35;
+                if (speed < minSpeed) {
+                    return;
+                }
+
+                // The player should be holding either the slice sword (normal case, swapped in
+                // as soon as slicing became available) or still the grapple (swap hadn't landed yet).
+                ItemStack held = player.getMainHandItem();
+                boolean holdingSword = GrappleSwordSwap.isSliceSword(held);
+                if (!holdingSword && !(held.getItem() instanceof GrappleItem)) {
+                    return;
+                }
+
+                double baseDamage = Config.SPEC.isLoaded() ? Config.GRAPPLE_SLICE_BASE_DAMAGE.get() : 10.0;
+                double perSpeed = Config.SPEC.isLoaded() ? Config.GRAPPLE_SLICE_DAMAGE_PER_SPEED.get() : 14.0;
+                double maxDamage = Config.SPEC.isLoaded() ? Config.GRAPPLE_SLICE_MAX_DAMAGE.get() : 60.0;
+
+                int sharpness = GrappleSwordSwap.sharpnessForSpeed(speed, minSpeed);
+                float sharpnessBonus = 0.5F * sharpness + 0.5F;
+                float damage = (float) Math.min(maxDamage, baseDamage + speed * perSpeed) + sharpnessBonus;
+
+                // Creepers don't take the hit: it primes them instead
+                if (target instanceof Creeper creeper) {
+                    CreeperSlice.start(creeper, player);
+                } else {
+                    target.hurt(player.damageSources().playerAttack(player), damage);
+                }
+
+                level.playSound(null, target.getX(), target.getY(), target.getZ(),
+                        SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 1.0F, 1.15F);
+
+                // Slicing particles along the look vector toward the target
+                Vec3 look = player.getLookAngle().normalize();
+                double sliceX = target.getX() + look.x * 0.6;
+                double sliceY = target.getY() + target.getBbHeight() * 0.55;
+                double sliceZ = target.getZ() + look.z * 0.6;
+
+                level.sendParticles(ParticleTypes.SWEEP_ATTACK, sliceX, sliceY, sliceZ, 1, 0.0, 0.0, 0.0, 0.0);
+                level.sendParticles(ParticleTypes.CRIT, sliceX, sliceY, sliceZ, 12, 0.35, 0.35, 0.35, 0.25);
+                if (sharpness >= 3) {
+                    level.sendParticles(ParticleTypes.ENCHANTED_HIT, sliceX, sliceY, sliceZ, 8, 0.3, 0.3, 0.3, 0.2);
+                }
+
+                // Attacked with the sword -> back to the grappling hook
+                if (holdingSword) {
+                    GrappleSwordSwap.restore(player);
+                }
+
+                player.fallDistance = 0;
             }
-
-            if (player.distanceTo(target) > 3.25) {
-                return;
-            }
-
-            double speed = Math.max(player.getDeltaMovement().length(), Math.max(0.0, pkt.clientSpeed));
-            double minSpeed = Config.SPEC.isLoaded() ? Config.GRAPPLE_SLICE_MIN_SPEED.get() : 0.35;
-            if (speed < minSpeed) {
-                return;
-            }
-
-            // The player should be holding either the slice sword (normal case, swapped in
-            // as soon as slicing became available) or still the grapple (swap hadn't landed yet).
-            ItemStack held = player.getMainHandItem();
-            boolean holdingSword = GrappleSwordSwap.isSliceSword(held);
-            if (!holdingSword && !(held.getItem() instanceof GrappleItem)) {
-                return;
-            }
-
-            double baseDamage = Config.SPEC.isLoaded() ? Config.GRAPPLE_SLICE_BASE_DAMAGE.get() : 10.0;
-            double perSpeed = Config.SPEC.isLoaded() ? Config.GRAPPLE_SLICE_DAMAGE_PER_SPEED.get() : 14.0;
-            double maxDamage = Config.SPEC.isLoaded() ? Config.GRAPPLE_SLICE_MAX_DAMAGE.get() : 60.0;
-
-            int sharpness = GrappleSwordSwap.sharpnessForSpeed(speed, minSpeed);
-            float sharpnessBonus = 0.5F * sharpness + 0.5F;
-            float damage = (float) Math.min(maxDamage, baseDamage + speed * perSpeed) + sharpnessBonus;
-
-            // Creepers don't take the hit: it primes them instead
-            if (target instanceof Creeper creeper) {
-                CreeperSlice.start(creeper, player);
-            } else {
-                target.hurt(player.damageSources().playerAttack(player), damage);
-            }
-
-            level.playSound(null, target.getX(), target.getY(), target.getZ(),
-                    SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 1.0F, 1.15F);
-
-            // Slicing particles along the look vector toward the target
-            Vec3 look = player.getLookAngle().normalize();
-            double sliceX = target.getX() + look.x * 0.6;
-            double sliceY = target.getY() + target.getBbHeight() * 0.55;
-            double sliceZ = target.getZ() + look.z * 0.6;
-
-            level.sendParticles(ParticleTypes.SWEEP_ATTACK, sliceX, sliceY, sliceZ, 1, 0.0, 0.0, 0.0, 0.0);
-            level.sendParticles(ParticleTypes.CRIT, sliceX, sliceY, sliceZ, 12, 0.35, 0.35, 0.35, 0.25);
-            if (sharpness >= 3) {
-                level.sendParticles(ParticleTypes.ENCHANTED_HIT, sliceX, sliceY, sliceZ, 8, 0.3, 0.3, 0.3, 0.2);
-            }
-
-            // Attacked with the sword -> back to the grappling hook
-            if (holdingSword) {
-                GrappleSwordSwap.restore(player);
-            }
-
-            player.fallDistance = 0;
         });
     }
 }

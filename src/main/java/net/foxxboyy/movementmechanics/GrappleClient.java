@@ -167,12 +167,28 @@ public class GrappleClient {
     private static int swapCooldownTicks = 0;
     private static int outOfRangeTicks = 0;
 
+    // TF2 / Titanfall 2 hook state
+    private static int refireTicks = 0;
+    private static int charges = GrappleStyle.TF_CHARGES;
+    private static int rechargeTicks = 0;
+    private static boolean previousJumpDown = false;
+    private static boolean jumpBoostUsed = false;
+    private static int hiddenTicks = 0;
+
     private static boolean configLoaded() {
         return Config.SPEC.isLoaded();
     }
 
     private static boolean clientConfigLoaded() {
         return ClientConfig.SPEC.isLoaded();
+    }
+
+    static int charges() {
+        return charges;
+    }
+
+    static int rechargeTicks() {
+        return rechargeTicks;
     }
 
     static boolean isHooked() {
@@ -244,7 +260,8 @@ public class GrappleClient {
     }
 
     public static boolean canSlice(LocalPlayer player, Entity target) {
-        if (player == null || target == null || !target.isAlive() || !configLoaded()) {
+        if (player == null || target == null || !target.isAlive() || !configLoaded()
+                || GrappleStyle.current() != GrappleStyle.KATANA) {
             return false;
         }
         if (center(player).distanceToSqr(entityAnchor(target)) > GRAPPLE_SLICE_MAX_DISTANCE * GRAPPLE_SLICE_MAX_DISTANCE) {
@@ -343,6 +360,17 @@ public class GrappleClient {
         if (swapCooldownTicks > 0) {
             swapCooldownTicks--;
         }
+        if (refireTicks > 0) {
+            refireTicks--;
+        }
+        if (!mc.isPaused() && charges < GrappleStyle.TF_CHARGES
+                && ++rechargeTicks >= GrappleStyle.TF_RECHARGE_TICKS) {
+            charges++;
+            rechargeTicks = 0;
+            if (GrappleStyle.current() == GrappleStyle.TITANFALL) {
+                player.playNotifySound(SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0F, 1.6F);
+            }
+        }
         if (!mc.options.keyAttack.isDown()) {
             attackLockedUntilRelease = false;
         }
@@ -362,8 +390,12 @@ public class GrappleClient {
             return;
         }
 
+        GrappleStyle style = GrappleStyle.current();
+        boolean tapToFire = style == GrappleStyle.TITANFALL;
+
         if (hooked) {
-            if (!useDown) {
+            // Titanfall: tap to fire, tap again to let go. The others: hold.
+            if (tapToFire ? useDown && !previousUseDown : !useDown) {
                 release(player);
             } else if (hookedEntity != null) {
                 boolean sliceReady = canSlice(player, hookedEntity);
@@ -393,14 +425,24 @@ public class GrappleClient {
                 wasSliceReady = false;
             }
         } else if (pendingHook) {
-            if (!useDown || pendingTarget == null || !isTargetValid(player, pendingTarget)) {
+            if ((!useDown && !tapToFire) || pendingTarget == null || !isTargetValid(player, pendingTarget)) {
                 clearPending();
             } else if (--pendingDelayTicks <= 0) {
                 attach(player, pendingTarget);
             }
         } else {
             // preview is updated every frame, so this is the spot the player was looking at
-            if (useDown && !previousUseDown && preview != null) {
+            boolean fire = useDown && !previousUseDown && preview != null && refireTicks == 0;
+            if (fire && tapToFire) {
+                if (charges > 0) {
+                    charges--;
+                } else {
+                    fire = false;
+                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                            "foxxboyysmovementmechanics.grapple.recharging"), true);
+                }
+            }
+            if (fire) {
                 Vec3 p = preview.isEntity() ? entityAnchor(preview.entity())
                         : SableCompat.toWorld(player.level(), preview.point());
                 pendingHook = true;
@@ -591,6 +633,11 @@ public class GrappleClient {
     }
 
     private static int computeHookDelayTicks(double distance) {
+        GrappleStyle style = GrappleStyle.current();
+        if (style != GrappleStyle.KATANA) {
+            double speed = style == GrappleStyle.TF2 ? GrappleStyle.TF2_HOOK_SPEED : GrappleStyle.TF_HOOK_SPEED;
+            return Math.max(1, (int) Math.ceil(distance / speed));
+        }
         return Mth.clamp((int) Math.ceil(distance / BLOCKS_PER_DELAY_TICK), MIN_DELAY_TICKS, MAX_DELAY_TICKS);
     }
 
@@ -612,6 +659,9 @@ public class GrappleClient {
     }
 
     private static double effectiveRange() {
+        if (GrappleStyle.current() == GrappleStyle.TF2) {
+            return GrappleStyle.TF2_RANGE;
+        }
         return Math.min(Config.GRAPPLE_RANGE.get(), MAX_GRAPPLE_DISTANCE);
     }
 
@@ -642,6 +692,9 @@ public class GrappleClient {
             ropeTarget = Math.min(distance, Math.max(distance * Config.GRAPPLE_ROPE_FACTOR.get(), MIN_ROPE));
         }
         hooked = true;
+        previousJumpDown = Minecraft.getInstance().options.keyJump.isDown();
+        jumpBoostUsed = false;
+        hiddenTicks = 0;
         wasSliceReady = false;
         viewYawRate = 0;
         viewPitchRate = 0;
@@ -656,6 +709,9 @@ public class GrappleClient {
     private static void release(LocalPlayer player) {
         if (hooked) {
             GrappleRopePacket.sendReleased();
+            if (GrappleStyle.current() == GrappleStyle.TF2) {
+                refireTicks = GrappleStyle.TF2_REFIRE_TICKS;
+            }
         }
 
         hooked = false;
@@ -670,7 +726,10 @@ public class GrappleClient {
         clearPending();
 
         double armorMult = ArmorMomentum.buildUpMultiplier(player);
-        Vec3 v = capVelocity(player, player.getDeltaMovement().subtract(anchorCarry), armorMult).add(anchorCarry);
+        // TF2 and Titanfall keep whatever speed you let go with
+        Vec3 v = GrappleStyle.current() == GrappleStyle.KATANA
+                ? capVelocity(player, player.getDeltaMovement().subtract(anchorCarry), armorMult).add(anchorCarry)
+                : player.getDeltaMovement();
         anchorCarry = Vec3.ZERO;
         player.setDeltaMovement(v);
         if (!player.isFallFlying()) {
@@ -718,6 +777,12 @@ public class GrappleClient {
         }
 
         player.fallDistance = 0;
+
+        GrappleStyle style = GrappleStyle.current();
+        if (style != GrappleStyle.KATANA) {
+            pull(player, style);
+            return;
+        }
 
         double armorMult = ArmorMomentum.buildUpMultiplier(player);
         double speedScale = Config.GRAPPLE_SPEED_SCALE.get();
@@ -808,6 +873,48 @@ public class GrappleClient {
         turnWithRope(player);
     }
 
+    /** The TF2 and Titanfall 2 hooks. */
+    private static void pull(LocalPlayer player, GrappleStyle style) {
+        Minecraft mc = Minecraft.getInstance();
+        boolean jumpDown = mc.screen == null && mc.options.keyJump.isDown();
+        boolean jumpPressed = jumpDown && !previousJumpDown;
+        previousJumpDown = jumpDown;
+
+        Vec3 toAnchor = anchor.subtract(center(player));
+
+        if (style == GrappleStyle.TF2) {
+            if (jumpPressed) { // jump off the rope with an upward kick
+                release(player);
+                Vec3 v = player.getDeltaMovement();
+                v = new Vec3(v.x, Math.max(v.y, GrappleStyle.TF2_JUMP_OFF), v.z);
+                player.setDeltaMovement(v);
+                SlideClient.carryMomentum(v);
+                return;
+            }
+            // Arriving leaves you hanging until the button is let go
+            player.setDeltaMovement(GrappleStyle.tf2Velocity(toAnchor).add(anchorCarry));
+            return;
+        }
+
+        // Titanfall lets go when you arrive, or when the anchor stays out of sight
+        boolean visible = hookedEntity != null || hookedBlock != null
+                || clearLine(player.level(), player, player.getEyePosition(), anchorRaw);
+        hiddenTicks = visible ? 0 : hiddenTicks + 1;
+        double d = toAnchor.length();
+        if (d < 1.5 || hiddenTicks > 5 || (player.horizontalCollision && d < 2.5)) {
+            release(player);
+            return;
+        }
+
+        Vec3 v = GrappleStyle.titanfallVelocity(player,
+                player.getDeltaMovement().subtract(anchorCarry), toAnchor);
+        if (jumpPressed && !jumpBoostUsed) { // jump jets while grappling, to sling over the anchor
+            jumpBoostUsed = true;
+            v = new Vec3(v.x, Math.max(v.y, 0) + GrappleStyle.TF_JUMP_BOOST, v.z);
+        }
+        player.setDeltaMovement(v.add(anchorCarry));
+    }
+
     private static void turnWithRope(LocalPlayer player) {
         double d = center(player).distanceTo(anchor);
         Vec3 v = player.getDeltaMovement();
@@ -883,6 +990,13 @@ public class GrappleClient {
                 lockedPreview = null;
                 return new Target(entityAnchor(entityTarget), entityTarget, null);
             }
+        }
+
+        if (GrappleStyle.current() != GrappleStyle.KATANA) {
+            lockedPreview = null;
+            return blockHit.getType() == HitResult.Type.BLOCK
+                    && !isNoHookBlock(level.getBlockState(blockHit.getBlockPos()))
+                    ? new Target(blockHit.getLocation(), null, null) : null;
         }
 
         BlockPos block = findSnapBlock(player, eye, look, range);
@@ -985,6 +1099,10 @@ public class GrappleClient {
                 (currentSpeed(player) - MOB_SNAP_BONUS_START_SPEED) / (fullSpeed - MOB_SNAP_BONUS_START_SPEED),
                 0.0, 1.0);
         snapRadius += speedBonus;
+        if (GrappleStyle.current() != GrappleStyle.KATANA) {
+            snapRadius = 0;
+            speedBonus = 0;
+        }
 
         double maxBehindBlock = Math.sqrt(blockDistSq + 0.25) + speedBonus;
         double maxBehindSq = maxBehindBlock * maxBehindBlock;
@@ -1630,6 +1748,9 @@ public class GrappleClient {
         lastSliceReadySoundMs = 0L;
         swapCooldownTicks = 0;
         outOfRangeTicks = 0;
+        refireTicks = 0;
+        charges = GrappleStyle.TF_CHARGES;
+        rechargeTicks = 0;
         resetMobIndicator();
         markLastMs = 0L;
         clearPending();

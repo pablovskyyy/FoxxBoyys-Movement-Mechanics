@@ -55,16 +55,19 @@ public class SlideMechanic {
     private static final Map<UUID, Integer> SLIDING = new HashMap<>();
 
     public static void startSlide(ServerPlayer player) {
-        if (!player.isAlive()
-                || player.isSpectator()
-                || player.isPassenger()
-                || player.isInWater()
-                || (Config.SLIDE_REQUIRES_GROUND.get() && !player.onGround())) {
-            return;
-        }
+        try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
+            if (!Config.SLIDE_ENABLED.get()
+                    || !player.isAlive()
+                    || player.isSpectator()
+                    || player.isPassenger()
+                    || player.isInWater()
+                    || (Config.SLIDE_REQUIRES_GROUND.get() && !player.onGround())) {
+                return;
+            }
 
-        SLIDING.put(player.getUUID(), 0);
-        player.setPose(Pose.SWIMMING);
+            SLIDING.put(player.getUUID(), 0);
+            player.setPose(Pose.SWIMMING);
+        }
     }
 
     public static void stopSlide(ServerPlayer player) {
@@ -72,47 +75,49 @@ public class SlideMechanic {
     }
 
     public static void handleSlideTackle(ServerPlayer player, int entityId, double clientSpeed) {
-        if (!SLIDING.containsKey(player.getUUID())) {
-            return;
-        }
-        if (!player.isAlive() || player.isSpectator() || player.isPassenger()) {
-            return;
-        }
+        try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
+            if (!Config.SLIDE_TACKLE_ENABLED.get() || !SLIDING.containsKey(player.getUUID())) {
+                return;
+            }
+            if (!player.isAlive() || player.isSpectator() || player.isPassenger()) {
+                return;
+            }
 
-        ServerLevel level = player.serverLevel();
-        Entity target = level.getEntity(entityId);
-        if (!(target instanceof LivingEntity living) || target instanceof Player || !living.isAlive()) {
-            return;
+            ServerLevel level = player.serverLevel();
+            Entity target = level.getEntity(entityId);
+            if (!(target instanceof LivingEntity living) || target instanceof Player || !living.isAlive()) {
+                return;
+            }
+
+            if (player.distanceTo(living) > MAX_TACKLE_DISTANCE) {
+                return;
+            }
+
+            double speed = Math.max(player.getDeltaMovement().horizontalDistance(), Math.max(0.0, clientSpeed));
+            if (speed < SLIDE_DAMAGE_MIN_SPEED) {
+                return;
+            }
+
+            if (living.invulnerableTime > 0) {
+                return;
+            }
+
+            double bootMultiplier = getBootDamageMultiplier(player);
+            float damage = (float) Math.min(
+                    SLIDE_MAX_DAMAGE * bootMultiplier,
+                    (SLIDE_BASE_DAMAGE + (speed - SLIDE_DAMAGE_MIN_SPEED) * SLIDE_DAMAGE_PER_SPEED) * bootMultiplier
+            );
+
+            living.hurt(player.damageSources().playerAttack(player), damage);
+            level.playSound(
+                    null,
+                    living.getX(), living.getY(), living.getZ(),
+                    SoundEvents.PLAYER_ATTACK_STRONG,
+                    SoundSource.PLAYERS,
+                    0.75F,
+                    1.1F
+            );
         }
-
-        if (player.distanceTo(living) > MAX_TACKLE_DISTANCE) {
-            return;
-        }
-
-        double speed = Math.max(player.getDeltaMovement().horizontalDistance(), Math.max(0.0, clientSpeed));
-        if (speed < SLIDE_DAMAGE_MIN_SPEED) {
-            return;
-        }
-
-        if (living.invulnerableTime > 0) {
-            return;
-        }
-
-        double bootMultiplier = getBootDamageMultiplier(player);
-        float damage = (float) Math.min(
-                SLIDE_MAX_DAMAGE * bootMultiplier,
-                (SLIDE_BASE_DAMAGE + (speed - SLIDE_DAMAGE_MIN_SPEED) * SLIDE_DAMAGE_PER_SPEED) * bootMultiplier
-        );
-
-        living.hurt(player.damageSources().playerAttack(player), damage);
-        level.playSound(
-                null,
-                living.getX(), living.getY(), living.getZ(),
-                SoundEvents.PLAYER_ATTACK_STRONG,
-                SoundSource.PLAYERS,
-                0.75F,
-                1.1F
-        );
     }
 
     @SubscribeEvent
@@ -121,6 +126,12 @@ public class SlideMechanic {
             return;
         }
 
+        try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
+            tickSlide(player);
+        }
+    }
+
+    private static void tickSlide(ServerPlayer player) {
         UUID id = player.getUUID();
         Integer ticks = SLIDING.get(id);
         if (ticks == null) {
@@ -142,4 +153,4 @@ public class SlideMechanic {
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         SLIDING.remove(event.getEntity().getUUID());
     }
-}
+}
