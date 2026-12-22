@@ -46,7 +46,7 @@ authors="FoxxBoyy"
 
 # The description text for the mod (multi line!) (#mandatory)
 description='''
-This mod adds movement mechanics from different games: Karlson, Titanfall 2, Team Fortress 2, Battlefield 1
+This mod replaces the boring Minecraft movement system and gives the player full control over everything! Also has movement presets for: Karlson, Team Fortress 2, Titanfall, Counter Strike and even a realistic preset that is ideal for military/shooter packs!
 '''
 
 # The [[mixins]] block allows you to declare your mixin config to FML so that it gets loaded.
@@ -70,7 +70,7 @@ This mod adds movement mechanics from different games: Karlson, Titanfall 2, Tea
     # Optional field describing why the dependency is required or why it is incompatible
     # reason="..."
     # The version range of the dependency
-    versionRange="[${neo_version},)" #mandatory
+    versionRange="[21.0.167, 21.2)" #mandatory
     # An ordering relationship for the dependency.
     # BEFORE - This mod is loaded BEFORE the dependency
     # AFTER - This mod is loaded AFTER the dependency

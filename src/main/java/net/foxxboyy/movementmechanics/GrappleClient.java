@@ -375,7 +375,7 @@ public class GrappleClient {
             attackLockedUntilRelease = false;
         }
 
-        boolean useDown = mc.options.keyUse.isDown();
+        boolean useDown = mc.options.keyUse.isDown() && !CoverClient.active(); // right click peeks in cover
         boolean holdingSword = GrappleSwordSwap.isSliceSword(player.getMainHandItem());
 
         if (!holdingHook(player)) {

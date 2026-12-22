@@ -36,8 +36,9 @@ repositories {
 }
 
 dependencies {
-    // Bundled inside your jar; players don't need to install anything extra
-    jarJar(api("dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:[${project.sable_companion_version},)")) {
+    // Only needed to compile. Not bundled: Sable Companion refuses to load on 1.21,
+    // and on 1.21.1 it arrives together with Sable.
+    compileOnly("dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:[${project.sable_companion_version},)") {
         version { prefer(project.sable_companion_version) }
     }
 }

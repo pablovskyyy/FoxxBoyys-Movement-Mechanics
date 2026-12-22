@@ -44,13 +44,6 @@ public final class LimbAnimations {
         }
     }
 
-    /**
-     * A movement that repeats with the walk cycle. curve takes the phase in radians; weight says how
-     * much of it to show, 0 to 1. It must not hold on to the player, so use something like a static method.
-     */
-    public record Cycle(Function<Float, Offset> curve, Function<Player, Float> weight) {}
-
-    private static final Map<Player, Map<Limb, Cycle>> CYCLES = new WeakHashMap<>();
     private static final Map<Player, Map<Limb, Animation>> ACTIVE = new WeakHashMap<>();
 
     private LimbAnimations() {}
@@ -62,15 +55,6 @@ public final class LimbAnimations {
     /** The limb turns toward the point and leaves its socket by up to maxStretch blocks. */
     public static void reach(Player player, Limb limb, Vec3 target, int ticks, float maxStretch) {
         put(player, limb, new Animation(player.tickCount, Math.max(1, ticks), null, target, maxStretch));
-    }
-
-    /** Stays on until replaced. play and reach go on top of it. */
-    public static void cycle(Player player, Limb limb, Cycle cycle) {
-        CYCLES.computeIfAbsent(player, p -> new EnumMap<>(Limb.class)).put(limb, cycle);
-    }
-
-    public static Map<Limb, Cycle> cycles(Player player) {
-        return CYCLES.getOrDefault(player, Map.of());
     }
 
     public static void stop(Player player, Limb limb) {

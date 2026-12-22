@@ -20,17 +20,15 @@ import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 /**
- * Gives each preset the crouch and sprint keys of its game. Rebinding a key while a preset
- * is active is remembered for that preset, and your own keys come back when you leave.
+ * Swaps the crouch and sprint keys while the movement mechanics are on. With the mechanics off,
+ * while flying, or outside a world, your own keys from the Controls screen come back.
+ * Rebinding a key while swapped is remembered separately for each preset.
  */
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics", value = Dist.CLIENT)
 public class PresetKeys {
 
     /** Name under which the player's own bindings are kept. */
     private static final String OWN = "own";
-
-    private static final String SHIFT = "key.keyboard.left.shift";
-    private static final String CONTROL = "key.keyboard.left.control";
 
     private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("foxxboyys-keybinds.properties");
 
@@ -40,7 +38,10 @@ public class PresetKeys {
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         boolean inWorld = mc.level != null && Config.SPEC.isLoaded() && ClientConfig.PRESET_KEYBINDS.get();
-        String wanted = inWorld ? Config.mode().key : OWN;
+        boolean swap = inWorld && mc.player != null && SlideClient.isEnabled()
+                && !mc.player.getAbilities().flying;
+        // "-swapped" keeps these apart from bindings saved by the older per-game layouts
+        String wanted = swap ? Config.mode().key + "-swapped" : OWN;
 
         if (saved == null) {
             load();
@@ -57,27 +58,24 @@ public class PresetKeys {
         saved.setProperty(active + ".crouch", crouch.saveString());
         saved.setProperty(active + ".sprint", sprint.saveString());
 
-        bind(crouch, saved.getProperty(wanted + ".crouch", defaultCrouch(wanted)));
-        bind(sprint, saved.getProperty(wanted + ".sprint", defaultSprint(wanted)));
+        // By default each action takes the key you have on the other one
+        String ownCrouch = saved.getProperty(OWN + ".crouch", crouch.saveString());
+        String ownSprint = saved.getProperty(OWN + ".sprint", sprint.saveString());
+        bind(crouch, saved.getProperty(wanted + ".crouch", swap ? ownSprint : ownCrouch));
+        bind(sprint, saved.getProperty(wanted + ".sprint", swap ? ownCrouch : ownSprint));
         KeyMapping.resetMapping();
+
+        // A key held during the change (such as when you start flying) must not stay stuck
+        crouch.setDown(false);
+        sprint.setDown(false);
+        if (mc.screen == null) {
+            KeyMapping.setAll();
+        }
 
         saved.setProperty("active", wanted);
         // Written first: after a crash this file still knows which keys are the player's own
         store();
         mc.options.save();
-    }
-
-    private static boolean karlsonLayout(String preset) {
-        return preset.equals(MovementMode.KARLSON.key) || preset.startsWith("custom");
-    }
-
-    // Karlson crouches with Shift. Battlefield 1, Titanfall 2, TF2 and CS2 crouch with Ctrl
-    private static String defaultCrouch(String preset) {
-        return karlsonLayout(preset) ? SHIFT : CONTROL;
-    }
-
-    private static String defaultSprint(String preset) {
-        return karlsonLayout(preset) ? CONTROL : SHIFT;
     }
 
     private static void bind(KeyMapping mapping, String key) {

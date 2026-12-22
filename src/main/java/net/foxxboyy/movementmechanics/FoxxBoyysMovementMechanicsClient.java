@@ -12,7 +12,7 @@ import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 
 @Mod(value = FoxxBoyysMovementMechanics.MODID, dist = Dist.CLIENT)
-@EventBusSubscriber(modid = FoxxBoyysMovementMechanics.MODID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = FoxxBoyysMovementMechanics.MODID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public class FoxxBoyysMovementMechanicsClient {
     public FoxxBoyysMovementMechanicsClient(ModContainer container) {
         // Client/visual config (loaded at startup, editable from Mods -> Config)

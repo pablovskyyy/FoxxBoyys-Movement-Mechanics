@@ -22,9 +22,16 @@ public class KeyBinds {
             "key.categories.foxxboyysmovementmechanics"
     );
 
+    public static final KeyMapping COVER = new KeyMapping(
+            "key.foxxboyysmovementmechanics.cover",
+            GLFW.GLFW_KEY_V,
+            "key.categories.foxxboyysmovementmechanics"
+    );
+
     @SubscribeEvent
     public static void register(RegisterKeyMappingsEvent event) {
         event.register(TOGGLE);
+        event.register(COVER);
     }
 
 }

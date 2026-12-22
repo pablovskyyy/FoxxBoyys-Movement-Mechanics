@@ -52,6 +52,10 @@ public class CameraEffects {
     private static final double LAND_START_SPEED = 0.3;
     private static final double LAND_FULL_SPEED = 1.2;
 
+    // Speed FOV range with the mechanics off, sized for vanilla movement (blocks per tick)
+    private static final double VANILLA_FOV_START_SPEED = 0.1;
+    private static final double VANILLA_FOV_FULL_SPEED = 0.8;
+
     // Roll
     private static float wallTilt = 0;
     private static float prevWallTilt = 0;
@@ -150,8 +154,9 @@ public class CameraEffects {
         // ---- Speed FOV ----
         float fovTarget = 0;
 
-        double fovStart = ClientConfig.FOV_BOOST_START_SPEED.get();
-        double fovEnd = Math.max(Config.maxSpeed(), fovStart + 0.05);
+        boolean mechanics = SlideClient.isEnabled();
+        double fovStart = mechanics ? ClientConfig.FOV_BOOST_START_SPEED.get() : VANILLA_FOV_START_SPEED;
+        double fovEnd = mechanics ? Math.max(Config.maxSpeed(), fovStart + 0.05) : VANILLA_FOV_FULL_SPEED;
         double t = Mth.clamp((speed - fovStart) / (fovEnd - fovStart), 0.0, 1.0);
 
         fovTarget = (float) (t * ClientConfig.FOV_SPEED_BOOST.get());
@@ -351,7 +356,7 @@ public class CameraEffects {
         float modifier = 1.0F;
 
         // Battlefield 1 widens the view while sprinting: the same amount as vanilla's sprint
-        if (Config.mode() == MovementMode.REALISTIC && player.isSprinting()) {
+        if (SlideClient.isEnabled() && Config.mode() == MovementMode.REALISTIC && player.isSprinting()) {
             modifier = 1.15F;
         }
 

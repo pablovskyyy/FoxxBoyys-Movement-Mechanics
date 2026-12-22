@@ -24,7 +24,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
-@EventBusSubscriber(modid = "foxxboyysmovementmechanics")
+@EventBusSubscriber(modid = "foxxboyysmovementmechanics", bus = EventBusSubscriber.Bus.MOD)
 public record GrappleSlicePacket(int entityId, double clientSpeed) implements CustomPacketPayload {
 
     public static final Type<GrappleSlicePacket> TYPE =

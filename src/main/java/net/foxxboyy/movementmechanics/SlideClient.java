@@ -67,6 +67,7 @@ public class SlideClient {
 
     private static boolean enabled = true;
     private static boolean enabledInitialised = false;
+    private static boolean toldDisabled = false;
 
     // Slide
     private static boolean sliding = false;
@@ -232,6 +233,22 @@ public class SlideClient {
         }
 
         Minecraft mc = Minecraft.getInstance();
+
+        if (CoverClient.active()) {
+            return; // no sliding, wall running or jumping from cover
+        }
+
+        // Say so once per join, otherwise "off" just looks like the mod is broken
+        if (!enabled && !toldDisabled) {
+            toldDisabled = true;
+            player.displayClientMessage(
+                    Component.translatable("message.foxxboyysmovementmechanics.disabled")
+                            .append(" [")
+                            .append(KeyBinds.TOGGLE.getTranslatedKeyMessage())
+                            .append("]"),
+                    false
+            );
+        }
 
         // Jump key (tracked even while disabled so it never goes stale)
         boolean jumpDown = mc.screen == null && mc.options.keyJump.isDown();
@@ -1173,6 +1190,10 @@ public class SlideClient {
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        // Read the next world's default again instead of keeping this one's on/off state
+        enabled = true;
+        enabledInitialised = false;
+        toldDisabled = false;
         sliding = false;
         airborne = false;
         slideVelocity = Vec3.ZERO;
@@ -1189,4 +1210,4 @@ public class SlideClient {
         ticksSinceJumpPress = 1000;
         resetWallState();
     }
-}
+}

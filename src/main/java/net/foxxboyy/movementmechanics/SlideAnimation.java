@@ -157,7 +157,7 @@ public class SlideAnimation {
         boolean lying = player == Minecraft.getInstance().player
                 ? ModeMovement.isProne()
                 : player.getPose() == Pose.SWIMMING && !player.isInWater() && !isSliding(player)
-                        && now - state.lastSliding > 300L;
+                && now - state.lastSliding > 300L;
         if (lying) {
             state.lastProne = now;
         }
@@ -193,7 +193,8 @@ public class SlideAnimation {
         boolean sliding = isSliding(player);
 
         // Landed while still sliding: somersault, starting from the current dive angle
-        if (state.rollTime < 0.0F && sliding && player.onGround() && state.dive >= ROLL_MIN_DIVE) {
+        if (state.rollTime < 0.0F && sliding && player.onGround() && state.dive >= ROLL_MIN_DIVE
+                && somersaultsAllowed()) {
             state.rollFrom = leanDegrees(state, blendOf(state, true));
             state.rollDropFrom = DROP * blendOf(state, true) * (1.0F - smooth(state.dive));
             state.rollTime = 0.0F;
@@ -210,6 +211,13 @@ public class SlideAnimation {
 
         float change = sliding && state.airTime > DIVE_DELAY ? seconds / DIVE_IN_SECONDS : -seconds / OUT_SECONDS;
         state.dive = Mth.clamp(state.dive + change, 0.0F, 1.0F);
+    }
+
+    private static boolean somersaultsAllowed() {
+        MovementMode mode = Config.mode();
+        return mode != MovementMode.REALISTIC
+                && mode != MovementMode.TEAM_FORTRESS
+                && mode != MovementMode.COUNTER_STRIKE;
     }
 
     private static float smooth(float t) {
@@ -498,7 +506,6 @@ public class SlideAnimation {
     // ---------------------------------------------------------------- running
 
     private static final float RUN_BLEND_SECONDS = 0.15F;
-    private static final float RUN_LEAN_DEGREES = 12.0F;
     private static final Set<Integer> REMOTE_ENABLED = new HashSet<>();
 
     private static boolean mechanicsEnabled(Player player) {
@@ -515,7 +522,6 @@ public class SlideAnimation {
     // ---------------------------------------------------------------- walking backward
 
     private static final float BACK_MIN_SPEED = -0.03F; // blocks per tick, negative = backward
-    private static final float BACK_LEAN_DEGREES = 8.0F;
 
     public static float backBlend(Player player) {
         return update(player).backProgress;
@@ -631,14 +637,7 @@ public class SlideAnimation {
         }
         float prone = smooth(body.prone);
         if (prone > 0.0F) {
-            // Tip forward about the hips onto the front, in place of the other body movements
-            float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
-            event.getPoseStack().translate(0.0F, Mth.lerp(prone, HIP_HEIGHT, LYING_HEIGHT), 0.0F);
-            event.getPoseStack().mulPose(Axis.YP.rotationDegrees(-yaw));
-            event.getPoseStack().mulPose(Axis.XP.rotationDegrees(90.0F * prone));
-            event.getPoseStack().mulPose(Axis.YP.rotationDegrees(yaw));
-            event.getPoseStack().translate(0.0F, -HIP_HEIGHT, 0.0F);
-            return;
+            return; // the crawl animation poses the whole body itself
         }
         // Splitting the legs lifts the feet, so lower the body by the same amount
         float legs = LAND_LEG_ANGLE * landBlend(player);
@@ -667,22 +666,6 @@ public class SlideAnimation {
             event.getPoseStack().mulPose(Axis.ZP.rotationDegrees(-wallSide(player) * WALL_TILT_DEGREES * wall));
             event.getPoseStack().mulPose(Axis.YP.rotationDegrees(yaw));
             event.getPoseStack().translate(0.0F, -HIP_HEIGHT, 0.0F);
-        }
-        float run = runBlend(player) * Math.min(1.0F, player.walkAnimation.speed(event.getPartialTick()));
-        if (run > 0.0F && blend <= 0.0F && !rolling) {
-            float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
-            // Lean into the run
-            event.getPoseStack().mulPose(Axis.YP.rotationDegrees(-yaw));
-            event.getPoseStack().mulPose(Axis.XP.rotationDegrees(RUN_LEAN_DEGREES * run));
-            event.getPoseStack().mulPose(Axis.YP.rotationDegrees(yaw));
-        }
-        float back = backBlend(player) * Math.min(1.0F, player.walkAnimation.speed(event.getPartialTick()) * 1.5F);
-        if (back > 0.001F && blend <= 0.0F && !rolling) {
-            float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
-            // Lean away from where you are going
-            event.getPoseStack().mulPose(Axis.YP.rotationDegrees(-yaw));
-            event.getPoseStack().mulPose(Axis.XP.rotationDegrees(-BACK_LEAN_DEGREES * back));
-            event.getPoseStack().mulPose(Axis.YP.rotationDegrees(yaw));
         }
         if (blend > 0.0F || state.dive > 0.0F || rolling) {
             float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);

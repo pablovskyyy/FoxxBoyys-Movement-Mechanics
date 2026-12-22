@@ -1,7 +1,14 @@
 package net.foxxboyy.movementmechanics.mixin;
 
 import net.foxxboyy.movementmechanics.GrappleClient;
+import net.foxxboyy.movementmechanics.CoverPacket;
+import java.util.Map;
+import java.util.WeakHashMap;
 import net.foxxboyy.movementmechanics.LimbAnimations;
+import net.foxxboyy.movementmechanics.RobloxAnimations;
+import net.minecraft.client.model.geom.PartPose;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import net.foxxboyy.movementmechanics.SlideAnimation;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -21,6 +28,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(HumanoidModel.class)
 public class HumanoidModelMixin {
     @Shadow @Final public ModelPart head;
+
+    @Shadow
+    @Final
+    public ModelPart body;
     @Shadow @Final public ModelPart hat;
     @Shadow @Final public ModelPart rightArm;
     @Shadow @Final public ModelPart leftArm;
@@ -35,8 +46,7 @@ public class HumanoidModelMixin {
         }
         float prone = SlideAnimation.proneBlend(player);
         if (prone > 0.0F) {
-            pronePose(player, prone, limbSwing, limbSwingAmount);
-            return;
+            return; // the converted crawl animation takes over in robloxPose
         }
         float blend = SlideAnimation.blend(player);
         if (blend <= 0.0F) {
@@ -93,11 +103,239 @@ public class HumanoidModelMixin {
             return;
         }
         limbsMoved = false;
+        body.x = body.getInitialPose().x;
+        body.y = body.getInitialPose().y;
+        body.z = body.getInitialPose().z;
+        body.zRot = 0.0F;
+        head.zRot = 0.0F;
+        hat.zRot = 0.0F;
         for (ModelPart part : new ModelPart[]{head, hat, rightArm, leftArm, rightLeg, leftLeg}) {
             part.x = part.getInitialPose().x;
             part.y = part.getInitialPose().y;
             part.z = part.getInitialPose().z;
         }
+    }
+
+    // Declared after grapplePose and before detachLimbs, so LimbAnimations still layer on top
+    @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
+    private void robloxPose(LivingEntity entity, float limbSwing, float limbSwingAmount,
+                            float age, float headYaw, float headPitch, CallbackInfo ci) {
+        // age 0 is the first person hand, which must stay where it is
+        if (!(entity instanceof Player player) || age == 0.0F || SlideAnimation.isFlopping(player)
+                || player.isPassenger() || player.isFallFlying() || player.getAbilities().flying
+                || CoverPacket.of(player) != null) {
+            return;
+        }
+        float seconds = age / 20.0F;
+        Quaternionf look = new Quaternionf().rotationZYX(0.0F,
+                headYaw * Mth.DEG_TO_RAD, headPitch * Mth.DEG_TO_RAD);
+        boolean hooked = GrappleClient.ropeEnd(player, 1.0F) != null;
+        boolean armsBusy = hooked || player.isUsingItem() || player.swinging
+                || SlideAnimation.holdingKatana(player);
+
+        float prone = SlideAnimation.proneBlend(player);
+        if (prone > 0.0F) {
+            // Paced by distance, so a player lying still doesn't keep crawling
+            play(RobloxAnimations.CRAWL, limbSwing * 0.18F, prone, false, look, 10.0F);
+            return;
+        }
+
+        float free = (1.0F - SlideAnimation.blend(player)) * (1.0F - SlideAnimation.wallBlend(player))
+                * (1.0F - SlideAnimation.flipTuck(player)) * (1.0F - SlideAnimation.diveBlend(player))
+                * (1.0F - SlideAnimation.rollTuck(player)) * (1.0F - SlideAnimation.landBlend(player))
+                * (1.0F - SlideAnimation.swingBlend(player));
+        if (player.isInWater() || hooked) {
+            free = 0.0F;
+        }
+        float ground = free * SlideAnimation.runBlend(player) * Math.min(1.0F, limbSwingAmount * 1.5F);
+        if (ground > 0.001F) {
+            float direction = SlideAnimation.backBlend(player) > 0.5F ? -1.0F : 1.0F;
+            play(player.isSprinting() ? RobloxAnimations.RUN : RobloxAnimations.WALK,
+                    seconds * direction, ground, armsBusy, look, 0.0F);
+        }
+        float jump = free * SlideAnimation.jumpBlend(player);
+        if (jump > 0.001F) {
+            play(RobloxAnimations.JUMP, seconds, jump, armsBusy, look, 0.0F);
+        }
+        float fall = free * SlideAnimation.fallBlend(player);
+        if (fall > 0.001F) {
+            play(RobloxAnimations.FALL, seconds, fall, armsBusy, look, 0.0F);
+        }
+
+        float axe = RobloxAnimations.axeSwingTime(player, age);
+        if (axe >= 0.0F) {
+            play(RobloxAnimations.AXE_SWING, axe, 1.0F, false, look, 0.0F);
+        }
+    }
+
+    /**
+     * Blends the current pose toward a clip. Roblox hangs head and arms off the torso, while
+     * Minecraft's parts are separate, so the torso's turn is applied to each of them here.
+     * drop lowers the whole body, in pixels.
+     */
+    @Unique
+    private void play(RobloxAnimations.Clip clip, float seconds, float weight, boolean keepArms,
+                      Quaternionf look, float drop) {
+        limbsMoved = true;
+        RobloxAnimations.Sample torso = clip.sample(RobloxAnimations.Part.TORSO, seconds);
+        Quaternionf turn = torso == null ? new Quaternionf() : torso.rotation();
+        Vector3f move = torso == null ? new Vector3f() : new Vector3f(torso.offset());
+        move.y += drop;
+        if (clip.fullBody()) {
+            place(body, turn, move, new Vector3f(), new Quaternionf(), weight);
+        }
+        for (RobloxAnimations.Part name : RobloxAnimations.PARTS) {
+            if (name == RobloxAnimations.Part.TORSO) {
+                continue;
+            }
+            boolean arm = name == RobloxAnimations.Part.RIGHT_ARM || name == RobloxAnimations.Part.LEFT_ARM;
+            RobloxAnimations.Sample sample = clip.sample(name, seconds);
+            if ((sample == null && !clip.fullBody()) || (arm && keepArms)) {
+                continue;
+            }
+            ModelPart part = name == RobloxAnimations.Part.HEAD ? head
+                    : name == RobloxAnimations.Part.RIGHT_ARM ? rightArm
+                    : name == RobloxAnimations.Part.LEFT_ARM ? leftArm
+                    : name == RobloxAnimations.Part.RIGHT_LEG ? rightLeg
+                    : leftLeg;
+            Quaternionf rotation = sample == null ? new Quaternionf() : new Quaternionf(sample.rotation());
+            if (part == head) {
+                rotation.mul(look); // keep looking around on top of the animation
+            }
+            place(part, turn, move, sample == null ? new Vector3f() : sample.offset(), rotation, weight);
+        }
+        hat.copyFrom(head);
+    }
+
+    @Unique
+    private void place(ModelPart part, Quaternionf turn, Vector3f move, Vector3f offset,
+                       Quaternionf rotation, float weight) {
+        PartPose rest = part.getInitialPose();
+        // The torso turns about the hips, 12 pixels below the neck
+        Vector3f pivot = new Vector3f(rest.x + offset.x, rest.y + offset.y - 12.0F, rest.z + offset.z);
+        turn.transform(pivot).add(move);
+        part.x = Mth.lerp(weight, part.x, pivot.x);
+        part.y = Mth.lerp(weight, part.y, pivot.y + 12.0F);
+        part.z = Mth.lerp(weight, part.z, pivot.z);
+
+        Vector3f angles = new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot)
+                .slerp(new Quaternionf(turn).mul(rotation), weight)
+                .getEulerAnglesZYX(new Vector3f());
+        part.xRot = angles.x;
+        part.yRot = angles.y;
+        part.zRot = angles.z;
+    }
+
+    // Sitting hunched behind low cover, or flat against a tall wall
+    @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
+    private void coverPose(LivingEntity entity, float limbSwing, float limbSwingAmount,
+                           float age, float headYaw, float headPitch, CallbackInfo ci) {
+        if (!(entity instanceof Player player) || age == 0.0F) {
+            return;
+        }
+        CoverPacket cover = CoverPacket.of(player);
+        if (cover == null || (cover.peeking() && cover.kind() != CoverPacket.LOW)) {
+            coverHead.remove(player);
+            return;
+        }
+        if (cover.peeking()) {
+            coverHead.remove(player);
+            coverPeek(cover.eyes() / 100.0F);
+            return;
+        }
+        // The body faces away from the wall, so don't let the head twist right round
+        head.yRot = coverHeadYaw(player, headYaw, age);
+        float shuffle = Mth.sin(limbSwing * 1.5F) * Math.min(1.0F, limbSwingAmount * 4.0F) * 0.2F;
+        if (cover.kind() == CoverPacket.LOW) {
+            // Hips on the heels, back curled over, legs folded in underneath
+            crouchAt(22.0F, 1.0F);
+            for (ModelPart arm : new ModelPart[]{rightArm, leftArm}) {
+                arm.xRot = -0.9F;
+                arm.yRot = 0.0F;
+            }
+            // Legs slid back under the body, so only the front of each one shows
+            tuckLeg(rightLeg, 22.0F, 5.0F, -1.52F + shuffle);
+            tuckLeg(leftLeg, 22.0F, 5.0F, -1.52F - shuffle);
+            rightLeg.yRot = 0.15F;
+            leftLeg.yRot = -0.15F;
+        } else {
+            rightArm.xRot = 0.1F;
+            leftArm.xRot = 0.1F;
+            rightArm.zRot = 0.2F;
+            leftArm.zRot = -0.2F;
+            rightLeg.xRot = shuffle;
+            leftLeg.xRot = -shuffle;
+        }
+        hat.copyFrom(head);
+    }
+
+    /** yaw of the head, tick last drawn */
+    @Unique
+    private final Map<Player, float[]> coverHead = new WeakHashMap<>();
+
+    /**
+     * Follows the camera as far as the neck goes. Looking back past the wall keeps the head
+     * over the same shoulder, and changing shoulders swings it round the front, never snaps.
+     */
+    @Unique
+    private float coverHeadYaw(Player player, float headYaw, float age) {
+        float yaw = Mth.wrapDegrees(headYaw);
+        float[] last = coverHead.get(player);
+        if (last != null && (age - last[1] > 5.0F || age < last[1])) {
+            last = null; // not drawn lately: start where the camera is
+        }
+        float target = yaw * Mth.DEG_TO_RAD;
+        // Almost straight behind: stay on the side the head is already on
+        if (last != null && Math.abs(yaw) > 150.0F) {
+            target = Math.copySign(Math.abs(target), last[0]);
+        }
+        target = Mth.clamp(target, -1.3F, 1.3F);
+        if (last == null) {
+            coverHead.put(player, new float[]{target, age});
+            return target;
+        }
+        // Ease by elapsed time, so it turns at the same speed at any frame rate
+        float ease = 1.0F - (float) Math.exp(-(age - last[1]) * 0.6F);
+        last[0] += (target - last[0]) * ease;
+        last[1] = age;
+        return last[0];
+    }
+
+    /** Puts the hips at this model height and leans the upper body forward from them. */
+    @Unique
+    private void crouchAt(float hips, float lean) {
+        limbsMoved = true;
+        body.xRot = lean;
+        body.y = hips - 12.0F * Mth.cos(lean);
+        body.z = -12.0F * Mth.sin(lean);
+        head.y = body.y;
+        head.z = body.z;
+        for (ModelPart arm : new ModelPart[]{rightArm, leftArm}) {
+            arm.y = body.y + 2.0F;
+            arm.z = body.z;
+        }
+        hat.copyFrom(head);
+    }
+
+    /** Places a whole leg, off its hip socket if need be. */
+    @Unique
+    private void tuckLeg(ModelPart leg, float y, float z, float angle) {
+        leg.y = y;
+        leg.z = z;
+        leg.xRot = angle;
+    }
+
+    /** Still crouched, eased up and forward just enough to look over. Arms keep aiming. */
+    @Unique
+    private void coverPeek(float eyes) {
+        float lean = 0.35F;
+        // The eyes are 4 pixels above the neck; a block is about 17 model pixels
+        float hips = Mth.clamp(28.0F - eyes * 17.07F + 12.0F * Mth.cos(lean), 12.0F, 22.0F);
+        crouchAt(hips, lean);
+        // Fold the 12 pixel legs to whatever angle keeps the feet on the ground
+        float fold = (float) Math.acos(Mth.clamp((24.0F - hips) / 12.0F, 0.0F, 1.0F));
+        tuckLeg(rightLeg, hips, 2.0F, -fold);
+        tuckLeg(leftLeg, hips, 2.0F, fold);
     }
 
     // Declared after grapplePose, so detached limbs go on top of every other pose.
@@ -108,18 +346,11 @@ public class HumanoidModelMixin {
         if (!(entity instanceof Player player) || SlideAnimation.isFlopping(player)) {
             return;
         }
-        // Walk-cycle movements first; the phase matches the swing angles in runPose
-        float moving = Math.min(1.0F, limbSwingAmount * 1.5F);
-        float phase = limbSwing * 0.6662F;
-        if (moving > 0.0F) {
-            LimbAnimations.cycles(player).forEach((limb, cycle) -> {
-                float weight = cycle.weight().apply(player) * moving;
-                if (weight > 0.001F) {
-                    shift(limbPart(limb), cycle.curve().apply(phase), weight);
-                }
-            });
+        Map<LimbAnimations.Limb, LimbAnimations.Animation> animations = LimbAnimations.active(player);
+        if (animations.isEmpty()) {
+            return;
         }
-        LimbAnimations.active(player).forEach((limb, animation) -> {
+        animations.forEach((limb, animation) -> {
             float t = animation.progress(age);
             if (t < 0.0F) {
                 return;
@@ -200,30 +431,6 @@ public class HumanoidModelMixin {
         return new Vec3(x,
                 -(forward * Mth.sin(body) + up * Mth.cos(body)),
                 -(forward * Mth.cos(body) - up * Mth.sin(body)));
-    }
-
-    /** Lying on the front, propped on the elbows. Moving crawls with alternate arms and legs. */
-    @Unique
-    private void pronePose(Player player, float prone, float limbSwing, float limbSwingAmount) {
-        float moving = Math.min(1.0F, limbSwingAmount * 3.0F);
-        float stroke = Mth.sin(limbSwing * 0.9F) * moving;
-
-        // The knee on each side is drawn out in turn, opposite to the reaching arm
-        pose(rightLeg, prone, 0.0F, 0.0F, 0.15F + Math.max(0.0F, -stroke) * 0.6F);
-        pose(leftLeg, prone, 0.0F, 0.0F, -0.15F - Math.max(0.0F, stroke) * 0.6F);
-
-        if (player.isUsingItem() || player.swinging) {
-            // Keep the vanilla item animation, turned to match the lying body
-            rightArm.xRot -= Mth.HALF_PI * prone;
-            leftArm.xRot -= Mth.HALF_PI * prone;
-        } else {
-            pose(rightArm, prone, -2.8F + stroke * 0.35F, -0.2F, 0.1F);
-            pose(leftArm, prone, -2.8F - stroke * 0.35F, 0.2F, -0.1F);
-        }
-
-        // Lift the head to look ahead instead of into the ground
-        head.xRot = Mth.lerp(prone, head.xRot, head.xRot * 0.5F - 1.35F);
-        hat.copyFrom(head);
     }
 
     /** Walking backward: short careful steps reaching behind, arms slightly out for balance. */
@@ -479,5 +686,126 @@ public class HumanoidModelMixin {
         part.xRot = Mth.lerp(blend, part.xRot, x);
         part.yRot = Mth.lerp(blend, part.yRot, y);
         part.zRot = Mth.lerp(blend, part.zRot, z);
+    }
+
+    // ---------------------------------------------------------------- crossfade
+
+    @Unique
+    private static final float FADE_TICKS = 4.0F;
+
+    /** What one player looked like last frame, per model. */
+    @Unique
+    private final Map<Player, float[][]> lastPose = new WeakHashMap<>();
+    @Unique
+    private final Map<Player, float[][]> fadeFrom = new WeakHashMap<>();
+    /** state, tick the state changed, tick last drawn */
+    @Unique
+    private final Map<Player, float[]> fadeInfo = new WeakHashMap<>();
+
+    @Unique
+    private final Quaternionf scratch = new Quaternionf();
+    @Unique
+    private ModelPart[] fadedParts;
+
+    @Unique
+    private ModelPart[] fadedParts() {
+        if (fadedParts == null) {
+            fadedParts = new ModelPart[]{head, body, rightArm, leftArm, rightLeg, leftLeg};
+        }
+        return fadedParts;
+    }
+
+    // Must stay the last injection in this class, so it sees the finished pose.
+    // Only changes of state are faded, so running and swinging keep their full speed.
+    @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
+    private void crossfade(LivingEntity entity, float limbSwing, float limbSwingAmount,
+                           float age, float headYaw, float headPitch, CallbackInfo ci) {
+        if (!(entity instanceof Player player) || age == 0.0F) {
+            return;
+        }
+        int state = poseState(player, limbSwingAmount);
+        float[] info = fadeInfo.get(player);
+        if (info == null || age - info[2] > 5.0F || age < info[2]) {
+            info = new float[]{state, -FADE_TICKS, age}; // not drawn lately: nothing to fade from
+            fadeInfo.put(player, info);
+            fadeFrom.remove(player);
+        } else if (info[0] != state) {
+            info[0] = state;
+            info[1] = age;
+            float[][] last = lastPose.get(player);
+            if (last != null) {
+                float[][] copy = new float[last.length][];
+                for (int i = 0; i < last.length; i++) {
+                    copy[i] = java.util.Arrays.copyOf(last[i], last[i].length);
+                }
+                fadeFrom.put(player, copy);
+            }
+        }
+        info[2] = age;
+
+        ModelPart[] parts = fadedParts();
+        float[][] from = fadeFrom.get(player);
+        float t = (age - info[1]) / FADE_TICKS;
+        if (from != null && t >= 1.0F) {
+            fadeFrom.remove(player); // finished
+        } else if (from != null) {
+            t = Mth.clamp(t, 0.0F, 1.0F);
+            t = t * t * (3.0F - 2.0F * t);
+            for (int i = 0; i < parts.length; i++) {
+                ModelPart part = parts[i];
+                float[] old = from[i];
+                part.x = Mth.lerp(t, old[0], part.x);
+                part.y = Mth.lerp(t, old[1], part.y);
+                part.z = Mth.lerp(t, old[2], part.z);
+                Vector3f angles = new Quaternionf(old[3], old[4], old[5], old[6])
+                        .slerp(new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot), t)
+                        .getEulerAnglesZYX(new Vector3f());
+                part.xRot = angles.x;
+                part.yRot = angles.y;
+                part.zRot = angles.z;
+            }
+            limbsMoved = true;
+            hat.copyFrom(head);
+        }
+
+        float[][] now = lastPose.computeIfAbsent(player, p -> new float[6][7]);
+        for (int i = 0; i < parts.length; i++) {
+            ModelPart part = parts[i];
+            scratch.rotationZYX(part.zRot, part.yRot, part.xRot);
+            float[] out = now[i];
+            out[0] = part.x;
+            out[1] = part.y;
+            out[2] = part.z;
+            out[3] = scratch.x;
+            out[4] = scratch.y;
+            out[5] = scratch.z;
+            out[6] = scratch.w;
+        }
+    }
+
+    /** One bit or two for everything that switches a pose on or off. */
+    @Unique
+    private static int poseState(Player player, float limbSwingAmount) {
+        CoverPacket cover = CoverPacket.of(player);
+        int state = 0;
+        state |= player.isSprinting() ? 1 << 0 : 0;
+        state |= player.swinging ? 1 << 1 : 0;
+        state |= player.isUsingItem() ? 1 << 2 : 0;
+        state |= player.onGround() ? 1 << 3 : 0;
+        state |= player.isPassenger() ? 1 << 4 : 0;
+        state |= player.isInWater() ? 1 << 5 : 0;
+        state |= player.isFallFlying() ? 1 << 6 : 0;
+        state |= SlideAnimation.isSliding(player) ? 1 << 7 : 0;
+        state |= SlideAnimation.isFlopping(player) ? 1 << 8 : 0;
+        state |= SlideAnimation.wallBlend(player) > 0.0F ? 1 << 9 : 0;
+        state |= SlideAnimation.holdingKatana(player) ? 1 << 10 : 0;
+        state |= SlideAnimation.backBlend(player) > 0.5F ? 1 << 11 : 0;
+        state |= SlideAnimation.proneBlend(player) > 0.0F ? 1 << 12 : 0;
+        state |= GrappleClient.ropeEnd(player, 1.0F) != null ? 1 << 13 : 0;
+        state |= limbSwingAmount > 0.05F ? 1 << 14 : 0;
+        state |= cover != null && cover.kind() == CoverPacket.LOW ? 1 << 15 : 0;
+        state |= cover != null && cover.kind() == CoverPacket.TALL ? 1 << 16 : 0;
+        state |= cover != null && cover.peeking() ? 1 << 17 : 0;
+        return state;
     }
 }
