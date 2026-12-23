@@ -129,6 +129,9 @@ public class GrappleClient {
     private static final double MAX_SNAP_BELOW_AIM = 0.5;
 
     private static boolean hooked = false;
+    private static int hookedTicks;
+    private static final int LIFT_TICKS = 10;       // no ground friction this long after attaching
+    private static final double SWING_SPEED = 0.35; // faster than sprinting, so walking on a slack rope is normal
     private static Vec3 anchor = Vec3.ZERO;       // where the rope ends in the world
     private static Vec3 anchorRaw = Vec3.ZERO;    // same point, fixed to its ship if it is on one
     private static Vec3 anchorCarry = Vec3.ZERO;  // how far a ship moved the anchor this tick
@@ -692,6 +695,7 @@ public class GrappleClient {
             ropeTarget = Math.min(distance, Math.max(distance * Config.GRAPPLE_ROPE_FACTOR.get(), MIN_ROPE));
         }
         hooked = true;
+        hookedTicks = 0;
         previousJumpDown = Minecraft.getInstance().options.keyJump.isDown();
         jumpBoostUsed = false;
         hiddenTicks = 0;
@@ -778,7 +782,13 @@ public class GrappleClient {
 
         player.fallDistance = 0;
 
+        hookedTicks++;
         GrappleStyle style = GrappleStyle.current();
+        boolean pulling = hookedTicks <= LIFT_TICKS
+                || (style == GrappleStyle.KATANA && ropeLimit > ropeTarget + 1.0E-6);
+        // Must run before the physics below, which only compensates air friction when not on the ground
+        skipGroundFriction(player, style, pulling);
+
         if (style != GrappleStyle.KATANA) {
             pull(player, style);
             return;
@@ -871,6 +881,26 @@ public class GrappleClient {
 
         player.setDeltaMovement(capVelocity(player, v, armorMult).add(anchorCarry));
         turnWithRope(player);
+    }
+
+    /**
+     * Lets a fast swing skim along the ground without friction taking its speed. Nothing lifts the
+     * player: gravity and the rope still decide where they go.
+     */
+    private static void skipGroundFriction(LocalPlayer player, GrappleStyle style, boolean pulling) {
+        if (!player.onGround() || player.isInWater() || player.isFallFlying()) {
+            return;
+        }
+        if (!pulling && player.getDeltaMovement().horizontalDistance() < SWING_SPEED) {
+            return; // hanging still or walking: normal footing
+        }
+        Minecraft mc = Minecraft.getInstance();
+        // Jump here, so the jump doesn't start with a tick of ground friction
+        if (style == GrappleStyle.KATANA && mc.screen == null && mc.options.keyJump.isDown()) {
+            player.jumpFromGround();
+        }
+        // Friction next tick goes by this flag
+        player.setOnGround(false);
     }
 
     /** The TF2 and Titanfall 2 hooks. */
@@ -1119,9 +1149,15 @@ public class GrappleClient {
                 continue;
             }
 
-            AABB inflated = entity.getBoundingBox().inflate(snapRadius);
+            // No aim assist on what the player can't see: the crosshair has to be on the hitbox itself
+            boolean unseen = entity.isInvisibleTo(player) && !entity.isCurrentlyGlowing();
+            AABB inflated = unseen ? entity.getBoundingBox() : entity.getBoundingBox().inflate(snapRadius);
             Optional<Vec3> clip = inflated.clip(eye, eye.add(look.scale(range)));
             if (clip.isEmpty() && !inflated.contains(eye)) {
+                continue;
+            }
+            // The speed bonus can reach behind a block, which would also be aim assist
+            if (unseen && clip.isPresent() && clip.get().distanceToSqr(eye) > blockDistSq) {
                 continue;
             }
 

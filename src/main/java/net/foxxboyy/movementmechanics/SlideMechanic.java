@@ -54,6 +54,10 @@ public class SlideMechanic {
     // player -> ticks spent sliding
     private static final Map<UUID, Integer> SLIDING = new HashMap<>();
 
+    static boolean isSliding(UUID player) {
+        return SLIDING.containsKey(player);
+    }
+
     public static void startSlide(ServerPlayer player) {
         try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
             if (!Config.SLIDE_ENABLED.get()
@@ -67,6 +71,7 @@ public class SlideMechanic {
 
             SLIDING.put(player.getUUID(), 0);
             player.setPose(Pose.SWIMMING);
+            player.refreshDimensions(); // in case the pose was already this one
         }
     }
 

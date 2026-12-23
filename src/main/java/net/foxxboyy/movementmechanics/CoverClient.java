@@ -28,7 +28,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public class CoverClient {
 
     private static final double ENTER_RANGE = 1.2;
-    private static final double MOVE_SPEED = 0.09;
+    static final double MOVE_SPEED = 0.09;
     private static final double PEEK_SPEED = 0.15;
     private static final double EDGE_REACH = 0.7; // how close to the end you must be to peek round it
     private static final double PEEK_OUT = 0.12;  // how far your middle goes past the end: just enough to see

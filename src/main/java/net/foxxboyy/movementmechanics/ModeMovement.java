@@ -31,6 +31,137 @@ public class ModeMovement {
     private static boolean previousSprint = false;
     private static boolean swallowJump = false; // jump was used to stand up
 
+    // Realistic mode: hands on the top of a low wall, over it, then into a slide
+    private static final double VAULT_MIN = 1.1;
+    private static final double VAULT_MAX = 1.6;
+    private static final double VAULT_PUSH = 0.3;   // blocks a tick going over
+    private static final double VAULT_SLIDE = 0.4;  // speed the slide starts at
+    private static int riseTicks = 0;
+    private static int pushTicks = 0;
+    private static int slideWindow = 0;             // time left to land and start sliding
+    private static int releaseTicks = 0;            // how long the hands keep pushing into the slide
+    private static double riseTarget = 0;
+    private static double groundY = 0;
+    private static double faceDistance = 0;
+    private static Vec3 vaultStart = Vec3.ZERO;
+    private static Vec3 vaultDirection = Vec3.ZERO;
+
+    static boolean isVaulting() {
+        return riseTicks > 0 || pushTicks > 0;
+    }
+
+    /** The speed to start sliding at, once landed after a vault. Null the rest of the time. */
+    static Vec3 takeVaultSlide(boolean onGround) {
+        if (slideWindow <= 0 || isVaulting()) {
+            return null;
+        }
+        slideWindow--;
+        if (!onGround) {
+            return null;
+        }
+        slideWindow = 0;
+        return vaultDirection.scale(Math.min(VAULT_SLIDE, Config.maxSpeed()));
+    }
+
+    private static boolean vault(LocalPlayer player, Minecraft mc, boolean jumpDown) {
+        if (riseTicks > 0) {
+            riseTicks--;
+            player.fallDistance = 0;
+            double left = riseTarget - player.getY();
+            if (left <= 0) {
+                riseTicks = 0;
+                pushTicks = 10;
+                player.setDeltaMovement(vaultDirection.x * VAULT_PUSH, 0, vaultDirection.z * VAULT_PUSH);
+            } else if (riseTicks == 0) {
+                sendVault(player, false, Vec3.ZERO); // something got in the way
+            } else {
+                player.setDeltaMovement(0, Math.min(0.25, left + 0.02), 0);
+            }
+            return true;
+        }
+        if (pushTicks > 0) {
+            pushTicks--;
+            player.fallDistance = 0;
+            double gone = player.position().subtract(vaultStart).dot(vaultDirection);
+            if (pushTicks == 0 || gone >= faceDistance + 0.6 || player.horizontalCollision) {
+                pushTicks = 0;
+                slideWindow = 30;
+                releaseTicks = 6;
+            }
+            player.setDeltaMovement(vaultDirection.x * VAULT_PUSH, 0, vaultDirection.z * VAULT_PUSH);
+            return true;
+        }
+
+        if (player.onGround()) {
+            groundY = player.getY();
+        }
+        if (!Config.MANTLE_ENABLED.get() || prone || !jumpDown || !mc.options.keyUp.isDown()
+                || !player.horizontalCollision) {
+            return false;
+        }
+
+        double yaw = Math.toRadians(player.getYRot());
+        Vec3 forward = new Vec3(-Math.sin(yaw), 0, Math.cos(yaw));
+        AABB box = player.getBoundingBox();
+        AABB ahead = box.move(forward.x * 0.4, 0, forward.z * 0.4);
+        if (SableCompat.noCollision(player, ahead)) {
+            return false;
+        }
+
+        // The lowest lift that clears the wall, narrowed down to find its real top
+        double blocked = 0.0;
+        double clear = -1.0;
+        for (double up = 0.0625; up <= VAULT_MAX + 0.0625; up += 0.0625) {
+            if (SableCompat.noCollision(player, ahead.move(0, up, 0))) {
+                clear = up;
+                break;
+            }
+            blocked = up;
+        }
+        if (clear < 0) {
+            return false;
+        }
+        for (int i = 0; i < 8; i++) {
+            double middle = (blocked + clear) / 2.0;
+            if (SableCompat.noCollision(player, ahead.move(0, middle, 0))) {
+                clear = middle;
+            } else {
+                blocked = middle;
+            }
+        }
+        double top = player.getY() + clear;
+        double height = top - groundY; // from where you took off, so jumping doesn't add reach
+        if (height < VAULT_MIN - 0.01 || height > VAULT_MAX + 0.01
+                || !SableCompat.noCollision(player, box.move(0, clear + 0.05, 0))) {
+            return false;
+        }
+
+        faceDistance = 0.35;
+        for (double d = 0.2; d <= 0.8; d += 0.025) {
+            Vec3 probe = new Vec3(player.getX() + forward.x * d, top - 0.03, player.getZ() + forward.z * d);
+            if (!SableCompat.noCollision(player, AABB.ofSize(probe, 0.02, 0.02, 0.02))) {
+                faceDistance = d;
+                break;
+            }
+        }
+        vaultStart = player.position();
+        vaultDirection = forward;
+        riseTarget = top + 0.05;
+        riseTicks = 20;
+        slideWindow = 0;
+        releaseTicks = 0;
+        swallowJump = true; // or the held key jumps straight out of the slide
+        sendVault(player, true, new Vec3(player.getX() + forward.x * faceDistance, top,
+                player.getZ() + forward.z * faceDistance));
+        return true;
+    }
+
+    private static void sendVault(LocalPlayer player, boolean active, Vec3 edge) {
+        VaultPacket packet = new VaultPacket(player.getId(), active, edge.x, edge.y, edge.z, player.getYRot());
+        VaultPacket.setClient(player, packet);
+        PacketDistributor.sendToServer(packet);
+    }
+
     static boolean isProne() {
         return prone;
     }
@@ -43,11 +174,18 @@ public class ModeMovement {
         prone = false;
         parachute = false;
         mantleTicks = 0;
+        riseTicks = 0;
+        pushTicks = 0;
+        slideWindow = 0;
+        releaseTicks = 0;
         swallowJump = false;
     }
 
     /** Vaulting and climbing. Returns true while it is moving the player. */
     static boolean mantle(LocalPlayer player, Minecraft mc, boolean jumpDown) {
+        if (Config.mode() == MovementMode.REALISTIC) {
+            return vault(player, mc, jumpDown);
+        }
         if (mantleTicks > 0) {
             mantleTicks--;
             double left = mantleTarget - player.getY();
@@ -117,6 +255,12 @@ public class ModeMovement {
             return;
         }
 
+        // Counted from landing, so the push lasts into the start of the slide
+        if (releaseTicks > 0 && (player.onGround() || SlideClient.isSliding() || slideWindow <= 0)
+                && --releaseTicks == 0) {
+            sendVault(player, false, Vec3.ZERO);
+        }
+
         boolean allowed = Config.PRONE_ENABLED.get() && SlideClient.isEnabled() && player.isAlive()
                 && !player.isInWater() && !player.isPassenger() && !player.getAbilities().flying;
 
@@ -153,6 +297,17 @@ public class ModeMovement {
             lastSentProne = prone;
             lastSentEnabled = enabled;
             PacketDistributor.sendToServer(new MoveStatePacket(prone, enabled, false));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerTick(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) {
+        net.minecraft.world.entity.player.Player player = event.getEntity();
+        if (player.level().isClientSide) {
+            VaultPacket.Vault vault = VaultPacket.of(player);
+            if (vault != null) {
+                player.yBodyRot = vault.yaw();
+            }
         }
     }
 

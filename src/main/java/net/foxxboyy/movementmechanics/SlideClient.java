@@ -71,6 +71,7 @@ public class SlideClient {
 
     // Slide
     private static boolean sliding = false;
+    private static boolean slidingFromVault = false; // crouch doesn't have to be held
     private static boolean airborne = false;
     private static boolean previousSlideDown = false;
     private static boolean previousOnGround = false;
@@ -665,6 +666,7 @@ public class SlideClient {
 
         if (!sliding
                 && !wallRunning
+                && !ModeMovement.isVaulting()
                 && leftGroundUp
                 && !player.getAbilities().flying
                 && !player.isPassenger()) {
@@ -712,6 +714,25 @@ public class SlideClient {
             return;
         }
 
+        Vec3 vaultSlide = sliding ? null : ModeMovement.takeVaultSlide(onGround);
+
+        if (vaultSlide != null
+                && Config.SLIDE_ENABLED.get()
+                && !ModeMovement.isProne()
+                && !wallRunning
+                && canMove(player)
+                && !player.getAbilities().flying) {
+            slideVelocity = vaultSlide;
+            startSpeed = slideVelocity.horizontalDistance();
+            strafeJump = false;
+            airborne = false;
+            sliding = true;
+            slidingFromVault = true;
+            momentumActive = false;
+            SlidePacket.send(true);
+            return;
+        }
+
         if (!sliding) {
 
             if (pressed
@@ -749,7 +770,7 @@ public class SlideClient {
             return;
         }
 
-        if (Config.SLIDE_REQUIRES_HOLD.get() && !slideDown) {
+        if (Config.SLIDE_REQUIRES_HOLD.get() && !slideDown && !slidingFromVault) {
             stop(true);
             return;
         }
@@ -813,7 +834,7 @@ public class SlideClient {
 
             airborne = false;
 
-            if (!slideDown) {
+            if (!slideDown && !slidingFromVault) {
                 stop();
                 return;
             }
@@ -1182,6 +1203,7 @@ public class SlideClient {
         }
 
         sliding = false;
+        slidingFromVault = false;
         airborne = false;
         slideVelocity = Vec3.ZERO;
         boostCooldown = Config.SLIDE_BOOST_COOLDOWN_TICKS.get();
@@ -1195,6 +1217,7 @@ public class SlideClient {
         enabledInitialised = false;
         toldDisabled = false;
         sliding = false;
+        slidingFromVault = false;
         airborne = false;
         slideVelocity = Vec3.ZERO;
         slideHitCooldownMs.clear();

@@ -12,6 +12,8 @@ import net.neoforged.neoforge.event.entity.EntityEvent;
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics")
 public class SlideDimensions {
 
+    private static final float CRAWL_HEIGHT = 0.45F;
+
     @SubscribeEvent
     public static void changePlayerSize(EntityEvent.Size event) {
 
@@ -26,15 +28,18 @@ public class SlideDimensions {
             return;
         }
 
-        // Swimming pose on dry land = sliding (leave real swimming alone)
+        // Swimming pose on dry land = sliding or crawling (leave real swimming alone)
         if (event.getPose() == Pose.SWIMMING
                 && !player.isInWater()
                 && !player.isSwimming()) {
 
             try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
+                boolean sliding = player.level().isClientSide
+                        ? SlideAnimation.isSliding(player)
+                        : SlideMechanic.isSliding(player.getUUID());
                 event.setNewSize(EntityDimensions.fixed(
                         0.6F,
-                        (float) Config.SLIDE_HITBOX_HEIGHT.get()
+                        sliding ? (float) Config.SLIDE_HITBOX_HEIGHT.get() : CRAWL_HEIGHT
                 ));
             }
         }

@@ -140,6 +140,9 @@ public class ClientConfig {
     public static final StringSetting MOB_INDICATOR_SLICE_COLOR;
     public static final IntSetting MOB_INDICATOR_SLICE_ALPHA;
 
+    // Effects
+    public static final BoolSetting SLIDE_PARTICLES_ENABLED;
+
     public static final BoolSetting PRESET_KEYBINDS;
     public static final ModConfigSpec SPEC;
 
@@ -313,6 +316,14 @@ public class ClientConfig {
         MOB_INDICATOR_SLICE_ALPHA = num("mobIndicatorSliceAlpha",
                 "Opacity while hooked and ready to slice (0-255)",
                 0, 255, 235);
+
+        BUILDER.pop();
+
+        BUILDER.push("effects");
+
+        SLIDE_PARTICLES_ENABLED = bool("slideParticlesEnabled",
+                "Kick up bits of the ground under sliding players (yourself and others). Only changes what you see",
+                true);
 
         BUILDER.pop();
 

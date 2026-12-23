@@ -23,6 +23,7 @@ import java.util.Set;
 /** Whole-body lean while sliding. The limb pose is in mixin/HumanoidModelMixin. */
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics", value = Dist.CLIENT)
 public class SlideAnimation {
+    // The built-in slide animation leans and lowers the body itself. These are for a chosen .fbani one
     private static final float LEAN_DEGREES = 30.0F;
 
     private static final float HIP_HEIGHT = 0.7F;
@@ -35,6 +36,11 @@ public class SlideAnimation {
             REMOTE_SLIDING.add(entityId);
         } else {
             REMOTE_SLIDING.remove(entityId);
+        }
+        // The pose may have arrived first, and been sized as a crawl
+        var level = Minecraft.getInstance().level;
+        if (level != null && level.getEntity(entityId) instanceof Player player) {
+            player.refreshDimensions();
         }
     }
 
@@ -185,7 +191,9 @@ public class SlideAnimation {
             state.rollTime = -1.0F;
             return;
         }
-        if (interrupted || player.isInWater() || player.isPassenger() || player.isFallFlying()) {
+        // No air dive in realistic mode
+        if (interrupted || Config.mode() == MovementMode.REALISTIC
+                || player.isInWater() || player.isPassenger() || player.isFallFlying()) {
             state.dive = 0.0F;
             state.rollTime = -1.0F;
             return;
@@ -195,8 +203,8 @@ public class SlideAnimation {
         // Landed while still sliding: somersault, starting from the current dive angle
         if (state.rollTime < 0.0F && sliding && player.onGround() && state.dive >= ROLL_MIN_DIVE
                 && somersaultsAllowed()) {
-            state.rollFrom = leanDegrees(state, blendOf(state, true));
-            state.rollDropFrom = DROP * blendOf(state, true) * (1.0F - smooth(state.dive));
+            state.rollFrom = leanDegrees(player, state, blendOf(state, true));
+            state.rollDropFrom = slideDrop(player) * blendOf(state, true) * (1.0F - smooth(state.dive));
             state.rollTime = 0.0F;
             state.dive = 0.0F;
         }
@@ -225,8 +233,16 @@ public class SlideAnimation {
     }
 
     /** Body angle outside a roll: leaning back in a slide, forward in a dive. */
-    private static float leanDegrees(State state, float blend) {
-        return Mth.lerp(smooth(state.dive), -LEAN_DEGREES * blend, DIVE_LEAN_DEGREES);
+    private static float leanDegrees(Player player, State state, float blend) {
+        return Mth.lerp(smooth(state.dive), -slideLean(player) * blend, DIVE_LEAN_DEGREES);
+    }
+
+    private static float slideLean(Player player) {
+        return FbaniPlayback.leansSlide(player) ? LEAN_DEGREES : 0.0F;
+    }
+
+    private static float slideDrop(Player player) {
+        return FbaniPlayback.leansSlide(player) ? DROP : 0.0F;
     }
 
     public static float diveBlend(Player player) {
@@ -669,14 +685,14 @@ public class SlideAnimation {
         }
         if (blend > 0.0F || state.dive > 0.0F || rolling) {
             float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
-            float angle = leanDegrees(state, blend);
-            float drop = DROP * blend * (1.0F - smooth(state.dive)); // no sinking while in the air
+            float angle = leanDegrees(player, state, blend);
+            float drop = slideDrop(player) * blend * (1.0F - smooth(state.dive)); // no sinking while in the air
             float lift = 0.0F;
             if (rolling) {
                 float t = smooth(state.rollTime);
                 // One full turn forwards, ending in the slide's lean
-                angle = Mth.lerp(t, state.rollFrom, 360.0F - LEAN_DEGREES * blend);
-                drop = Mth.lerp(t, state.rollDropFrom, DROP * blend);
+                angle = Mth.lerp(t, state.rollFrom, 360.0F - slideLean(player) * blend);
+                drop = Mth.lerp(t, state.rollDropFrom, slideDrop(player) * blend);
                 lift = Mth.sin(state.rollTime * Mth.PI) * ROLL_LIFT;
             }
             // Sink (or rise), then rotate around the hips

@@ -171,8 +171,8 @@
   "foxxboyysmovementmechanics.configuration.movementMode": "Movement Mode",
   "foxxboyysmovementmechanics.configuration.karlson": "Karlson",
   "foxxboyysmovementmechanics.configuration.karlson.title": "Karlson",
-  "foxxboyysmovementmechanics.configuration.realistic": "Realistic (Battlefield 1)",
-  "foxxboyysmovementmechanics.configuration.realistic.title": "Realistic (Battlefield 1)",
+  "foxxboyysmovementmechanics.configuration.realistic": "Realistic",
+  "foxxboyysmovementmechanics.configuration.realistic.title": "Realistic",
   "foxxboyysmovementmechanics.configuration.titanfall": "Titanfall 2",
   "foxxboyysmovementmechanics.configuration.titanfall.title": "Titanfall 2",
   "foxxboyysmovementmechanics.configuration.teamFortress": "Team Fortress 2",
@@ -230,5 +230,8 @@
   "foxxboyysmovementmechanics.configuration.custom3.title": "Custom 3",
   "foxxboyysmovementmechanics.configuration.fovSpeedBoost": "Speed FOV Boost",
   "foxxboyysmovementmechanics.configuration.fovBoostStartSpeed": "Speed FOV Start Speed",
-  "foxxboyysmovementmechanics.configuration.presetKeybinds": "Use Preset Keybinds"
+  "foxxboyysmovementmechanics.configuration.presetKeybinds": "Use Preset Keybinds",
+  "foxxboyysmovementmechanics.configuration.effects": "Effects",
+  "foxxboyysmovementmechanics.configuration.effects.title": "Effects",
+  "foxxboyysmovementmechanics.configuration.slideParticlesEnabled": "Slide Particles"
 }

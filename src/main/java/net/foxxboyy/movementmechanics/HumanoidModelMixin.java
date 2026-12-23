@@ -1,11 +1,12 @@
 package net.foxxboyy.movementmechanics.mixin;
 
+import net.foxxboyy.movementmechanics.Angles;
 import net.foxxboyy.movementmechanics.GrappleClient;
 import net.foxxboyy.movementmechanics.CoverPacket;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.foxxboyy.movementmechanics.LimbAnimations;
-import net.foxxboyy.movementmechanics.RobloxAnimations;
+import net.foxxboyy.movementmechanics.BuiltInAnimations;
 import net.minecraft.client.model.geom.PartPose;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -13,6 +14,7 @@ import net.foxxboyy.movementmechanics.SlideAnimation;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -46,7 +48,7 @@ public class HumanoidModelMixin {
         }
         float prone = SlideAnimation.proneBlend(player);
         if (prone > 0.0F) {
-            return; // the converted crawl animation takes over in robloxPose
+            return; // the crawl animation takes over in robloxPose
         }
         float blend = SlideAnimation.blend(player);
         if (blend <= 0.0F) {
@@ -54,15 +56,19 @@ public class HumanoidModelMixin {
             wallRunPose(player, age);
             return;
         }
-        // Small looping motion so the slide looks alive. "age" counts ticks.
-        float sway = Mth.sin(age * 0.5F) * 0.12F;
-        float shake = Mth.sin(age * 1.7F) * 0.04F;
-
-        // Radians. Negative xRot swings a limb forward.
-        pose(rightLeg, blend, -1.35F + shake, 0.15F, rightLeg.zRot);
-        pose(leftLeg, blend, -0.9F - shake, -0.1F, leftLeg.zRot);
-        pose(rightArm, blend, 0.6F + sway, rightArm.yRot, 0.5F + sway);
-        pose(leftArm, blend, -0.4F - sway, leftArm.yRot, -0.7F + sway);
+        if (age == 0.0F) {
+            return; // the first person hand stays where it is
+        }
+        // The dive and somersault take over from the slide
+        float weight = Math.min(1.0F, blend) * (1.0F - SlideAnimation.diveBlend(player))
+                * (1.0F - SlideAnimation.rollTuck(player));
+        if (weight <= 0.001F) {
+            return;
+        }
+        Quaternionf look = new Quaternionf().rotationZYX(0.0F,
+                headYaw * Mth.DEG_TO_RAD, headPitch * Mth.DEG_TO_RAD);
+        play(BuiltInAnimations.SLIDE, age / 20.0F, weight,
+                player.isUsingItem() || player.swinging, look);
     }
 
     // Declared after slidePose, so it runs afterwards and layers on top of it
@@ -136,7 +142,7 @@ public class HumanoidModelMixin {
         float prone = SlideAnimation.proneBlend(player);
         if (prone > 0.0F) {
             // Paced by distance, so a player lying still doesn't keep crawling
-            play(RobloxAnimations.CRAWL, limbSwing * 0.18F, prone, false, look, 10.0F);
+            play(BuiltInAnimations.CRAWL, limbSwing * 0.18F, prone, false, look);
             return;
         }
 
@@ -144,86 +150,83 @@ public class HumanoidModelMixin {
                 * (1.0F - SlideAnimation.flipTuck(player)) * (1.0F - SlideAnimation.diveBlend(player))
                 * (1.0F - SlideAnimation.rollTuck(player)) * (1.0F - SlideAnimation.landBlend(player))
                 * (1.0F - SlideAnimation.swingBlend(player));
-        if (player.isInWater() || hooked) {
+        boolean climbing = BuiltInAnimations.isClimbing(player);
+        if (player.isInWater() || hooked || climbing) {
             free = 0.0F;
         }
         float ground = free * SlideAnimation.runBlend(player) * Math.min(1.0F, limbSwingAmount * 1.5F);
         if (ground > 0.001F) {
             float direction = SlideAnimation.backBlend(player) > 0.5F ? -1.0F : 1.0F;
-            play(player.isSprinting() ? RobloxAnimations.RUN : RobloxAnimations.WALK,
-                    seconds * direction, ground, armsBusy, look, 0.0F);
+            boolean running = player.isSprinting();
+            BuiltInAnimations.Clip clip = running ? BuiltInAnimations.RUN : BuiltInAnimations.WALK;
+            // Paced by the ground covered, so the feet keep up at any speed
+            double pace = net.foxxboyy.movementmechanics.FbaniPlayback.groundTicks(player, age, running) / 20.0;
+            play(clip, (float) (pace % clip.length()) * direction, ground, armsBusy, look);
         }
         float jump = free * SlideAnimation.jumpBlend(player);
         if (jump > 0.001F) {
-            play(RobloxAnimations.JUMP, seconds, jump, armsBusy, look, 0.0F);
+            play(BuiltInAnimations.JUMP, seconds, jump, armsBusy, look);
         }
         float fall = free * SlideAnimation.fallBlend(player);
         if (fall > 0.001F) {
-            play(RobloxAnimations.FALL, seconds, fall, armsBusy, look, 0.0F);
+            play(BuiltInAnimations.FALL, seconds, fall, armsBusy, look);
         }
 
-        float axe = RobloxAnimations.axeSwingTime(player, age);
-        if (axe >= 0.0F) {
-            play(RobloxAnimations.AXE_SWING, axe, 1.0F, false, look, 0.0F);
+        if (climbing && !hooked) {
+            play(BuiltInAnimations.CLIMB, BuiltInAnimations.climbSeconds(player, age), 1.0F, armsBusy, look);
+        }
+        if (BuiltInAnimations.isEating(player)) {
+            // Rotation only, so the arm stays on the shoulder when sneaking
+            boolean right = (player.getUsedItemHand() == InteractionHand.MAIN_HAND)
+                    == (player.getMainArm() == HumanoidArm.RIGHT);
+            Quaternionf raise = new Quaternionf();
+            (right ? BuiltInAnimations.EAT_RIGHT : BuiltInAnimations.EAT_LEFT)
+                    .sample(right ? 2 : 3, seconds, raise, new Vector3f());
+            Vector3f angles = Angles.zyx(raise, new Vector3f());
+            ModelPart eating = right ? rightArm : leftArm;
+            eating.xRot = angles.x;
+            eating.yRot = angles.y;
+            eating.zRot = angles.z;
+        }
+
+        float axe = BuiltInAnimations.axeSwingTime(player, age);
+        if (axe >= 0.0F && SlideAnimation.blend(player) < 0.5F) {
+            play(BuiltInAnimations.AXE_SWING, axe, 1.0F, false, look);
         }
     }
 
-    /**
-     * Blends the current pose toward a clip. Roblox hangs head and arms off the torso, while
-     * Minecraft's parts are separate, so the torso's turn is applied to each of them here.
-     * drop lowers the whole body, in pixels.
-     */
+    /** Blends the current pose toward a built-in animation. */
     @Unique
-    private void play(RobloxAnimations.Clip clip, float seconds, float weight, boolean keepArms,
-                      Quaternionf look, float drop) {
+    private void play(BuiltInAnimations.Clip clip, float seconds, float weight, boolean keepArms, Quaternionf look) {
         limbsMoved = true;
-        RobloxAnimations.Sample torso = clip.sample(RobloxAnimations.Part.TORSO, seconds);
-        Quaternionf turn = torso == null ? new Quaternionf() : torso.rotation();
-        Vector3f move = torso == null ? new Vector3f() : new Vector3f(torso.offset());
-        move.y += drop;
-        if (clip.fullBody()) {
-            place(body, turn, move, new Vector3f(), new Quaternionf(), weight);
-        }
-        for (RobloxAnimations.Part name : RobloxAnimations.PARTS) {
-            if (name == RobloxAnimations.Part.TORSO) {
+        // Same order as the clip's parts
+        ModelPart[] parts = {head, body, rightArm, leftArm, rightLeg, leftLeg};
+        Quaternionf rotation = new Quaternionf();
+        Vector3f move = new Vector3f();
+        for (int i = 0; i < parts.length; i++) {
+            boolean busy = keepArms && (i == 2 || i == 3);
+            // A slide drops the body a long way, so even busy arms have to move down with it
+            if ((busy && clip != BuiltInAnimations.SLIDE) || !clip.sample(i, seconds, rotation, move)) {
                 continue;
             }
-            boolean arm = name == RobloxAnimations.Part.RIGHT_ARM || name == RobloxAnimations.Part.LEFT_ARM;
-            RobloxAnimations.Sample sample = clip.sample(name, seconds);
-            if ((sample == null && !clip.fullBody()) || (arm && keepArms)) {
+            ModelPart part = parts[i];
+            PartPose rest = part.getInitialPose();
+            part.x = Mth.lerp(weight, part.x, rest.x + move.x);
+            part.y = Mth.lerp(weight, part.y, rest.y + move.y);
+            part.z = Mth.lerp(weight, part.z, rest.z + move.z);
+            if (busy) {
                 continue;
             }
-            ModelPart part = name == RobloxAnimations.Part.HEAD ? head
-                    : name == RobloxAnimations.Part.RIGHT_ARM ? rightArm
-                    : name == RobloxAnimations.Part.LEFT_ARM ? leftArm
-                    : name == RobloxAnimations.Part.RIGHT_LEG ? rightLeg
-                    : leftLeg;
-            Quaternionf rotation = sample == null ? new Quaternionf() : new Quaternionf(sample.rotation());
             if (part == head) {
                 rotation.mul(look); // keep looking around on top of the animation
             }
-            place(part, turn, move, sample == null ? new Vector3f() : sample.offset(), rotation, weight);
+            Vector3f angles = Angles.zyx(new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot)
+                    .slerp(rotation, weight), new Vector3f());
+            part.xRot = angles.x;
+            part.yRot = angles.y;
+            part.zRot = angles.z;
         }
         hat.copyFrom(head);
-    }
-
-    @Unique
-    private void place(ModelPart part, Quaternionf turn, Vector3f move, Vector3f offset,
-                       Quaternionf rotation, float weight) {
-        PartPose rest = part.getInitialPose();
-        // The torso turns about the hips, 12 pixels below the neck
-        Vector3f pivot = new Vector3f(rest.x + offset.x, rest.y + offset.y - 12.0F, rest.z + offset.z);
-        turn.transform(pivot).add(move);
-        part.x = Mth.lerp(weight, part.x, pivot.x);
-        part.y = Mth.lerp(weight, part.y, pivot.y + 12.0F);
-        part.z = Mth.lerp(weight, part.z, pivot.z);
-
-        Vector3f angles = new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot)
-                .slerp(new Quaternionf(turn).mul(rotation), weight)
-                .getEulerAnglesZYX(new Vector3f());
-        part.xRot = angles.x;
-        part.yRot = angles.y;
-        part.zRot = angles.z;
     }
 
     // Sitting hunched behind low cover, or flat against a tall wall
@@ -336,6 +339,80 @@ public class HumanoidModelMixin {
         float fold = (float) Math.acos(Mth.clamp((24.0F - hips) / 12.0F, 0.0F, 1.0F));
         tuckLeg(rightLeg, hips, 2.0F, -fold);
         tuckLeg(leftLeg, hips, 2.0F, fold);
+    }
+
+    // The player's chosen .fbani animations replace the built-in ones above
+    @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
+    private void chosenPose(LivingEntity entity, float limbSwing, float limbSwingAmount,
+                            float age, float headYaw, float headPitch, CallbackInfo ci) {
+        // age 0 is the first person hand
+        if (!(entity instanceof Player player) || age == 0.0F) {
+            return;
+        }
+        // Same order as FbaniAnimation.PARTS, which is also what the crossfade uses
+        if (net.foxxboyy.movementmechanics.FbaniPlayback.apply(player, fadedParts(),
+                limbSwing, limbSwingAmount, age, headYaw, headPitch)) {
+            limbsMoved = true;
+            hat.copyFrom(head);
+        }
+    }
+
+    // Both hands on the top of the wall, staying put there while the body is pushed over
+    @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
+    private void vaultPose(LivingEntity entity, float limbSwing, float limbSwingAmount,
+                           float age, float headYaw, float headPitch, CallbackInfo ci) {
+        if (!(entity instanceof Player player) || age == 0.0F) {
+            return;
+        }
+        net.foxxboyy.movementmechanics.VaultPacket.Vault vault =
+                net.foxxboyy.movementmechanics.VaultPacket.of(player);
+        if (vault == null) {
+            return;
+        }
+        float partial = Mth.clamp(age - player.tickCount, 0.0F, 1.0F);
+        net.minecraft.world.phys.Vec3 rel = vault.edge().subtract(player.getPosition(partial));
+        float yaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot) * Mth.DEG_TO_RAD;
+        float ahead = (float) (rel.z * Mth.cos(yaw) - rel.x * Mth.sin(yaw));
+        float weight = Mth.clamp((player.level().getGameTime() - vault.since() + partial) / 3.0F, 0.0F, 1.0F);
+        // The edge in model pixels: y goes down from the neck, forward is -z
+        float edgeY = 24.016F - (float) rel.y * 17.067F;
+        float edgeZ = -ahead * 17.067F;
+
+        // The lower the edge gets, the deeper you bend over it, so the arms can stay on the body
+        float low = Mth.clamp((edgeY - 8.0F) / 16.0F, 0.0F, 1.0F);
+        float hips = Mth.lerp(weight, 12.0F, 12.0F + 3.0F * low);
+        crouchAt(hips, (0.4F + 0.9F * low) * weight);
+        tuckLeg(rightLeg, hips, 0.0F, Mth.lerp(weight, rightLeg.xRot, -1.4F));
+        tuckLeg(leftLeg, hips, 0.0F, Mth.lerp(weight, leftLeg.xRot, -0.8F));
+
+        // Once the body is over the edge, swing into the slide with the hands still behind on it
+        float over = Mth.clamp((0.15F - ahead) / 0.4F, 0.0F, 1.0F);
+        over = over * over * (3.0F - 2.0F * over);
+        boolean ownSlide = SlideAnimation.isSliding(player) && net.foxxboyy.movementmechanics.FbaniPlayback
+                .hasChosen(player, net.foxxboyy.movementmechanics.FbaniAction.SLIDE);
+        if (over > 0.001F && !ownSlide) {
+            Quaternionf look = new Quaternionf().rotationZYX(0.0F,
+                    headYaw * Mth.DEG_TO_RAD, headPitch * Mth.DEG_TO_RAD);
+            play(BuiltInAnimations.SLIDE, age / 20.0F, over, false, look);
+        }
+
+        for (ModelPart arm : new ModelPart[]{rightArm, leftArm}) {
+            float down = edgeY - arm.y;
+            float back = edgeZ - arm.z;
+            float length = Math.max(0.01F, Mth.sqrt(down * down + back * back));
+            // Let go once the edge is well out of reach
+            float hold = weight * Mth.clamp(1.0F - (length - 13.0F) / 5.0F, 0.0F, 1.0F);
+            float angle = (float) Math.atan2(back, down);
+            float turn = Mth.wrapDegrees((angle - arm.xRot) * Mth.RAD_TO_DEG) * Mth.DEG_TO_RAD;
+            arm.xRot += turn * hold;
+            arm.yRot *= 1.0F - hold;
+            arm.zRot *= 1.0F - hold;
+            // Arms are 10 pixels from the shoulder: only give a little to meet the edge
+            float stretch = Mth.clamp(length - 10.0F, -1.5F, 2.0F) * hold;
+            arm.y += down / length * stretch;
+            arm.z += back / length * stretch;
+        }
+        hat.copyFrom(head);
     }
 
     // Declared after grapplePose, so detached limbs go on top of every other pose.
@@ -757,9 +834,8 @@ public class HumanoidModelMixin {
                 part.x = Mth.lerp(t, old[0], part.x);
                 part.y = Mth.lerp(t, old[1], part.y);
                 part.z = Mth.lerp(t, old[2], part.z);
-                Vector3f angles = new Quaternionf(old[3], old[4], old[5], old[6])
-                        .slerp(new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot), t)
-                        .getEulerAnglesZYX(new Vector3f());
+                Vector3f angles = Angles.zyx(new Quaternionf(old[3], old[4], old[5], old[6])
+                        .slerp(new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot), t), new Vector3f());
                 part.xRot = angles.x;
                 part.yRot = angles.y;
                 part.zRot = angles.z;
@@ -806,6 +882,7 @@ public class HumanoidModelMixin {
         state |= cover != null && cover.kind() == CoverPacket.LOW ? 1 << 15 : 0;
         state |= cover != null && cover.kind() == CoverPacket.TALL ? 1 << 16 : 0;
         state |= cover != null && cover.peeking() ? 1 << 17 : 0;
+        state |= net.foxxboyy.movementmechanics.VaultPacket.of(player) != null ? 1 << 18 : 0;
         return state;
     }
 }
