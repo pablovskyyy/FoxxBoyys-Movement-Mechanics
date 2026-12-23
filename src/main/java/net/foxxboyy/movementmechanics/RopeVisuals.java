@@ -21,14 +21,12 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Rope shooting out and reeling back in, plus its sounds and particles. Purely visual, per client. */
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics", value = Dist.CLIENT)
 public class RopeVisuals {
     private static final float FIRE_SECONDS = 0.12F;
     private static final float RETRACT_SECONDS = 0.10F;
     private static final int HIT_PARTICLES = 8;
 
-    /** Where the rope is headed, and how far along the way its tip is (0 to 1). */
     public record Rope(Vec3 end, double extent) {
     }
 
@@ -57,7 +55,6 @@ public class RopeVisuals {
         long now = System.currentTimeMillis();
 
         if (end != null) {
-            // A big jump of the anchor means the hook was fired again
             if (!state.hooked || state.end.distanceToSqr(end) > 16.0) {
                 state.hooked = true;
                 state.connected = false;
@@ -87,7 +84,6 @@ public class RopeVisuals {
         return new Rope(state.end, state.extent);
     }
 
-    /** Bits of the hooked block flying off. Nothing happens if the rope is on a mob or player. */
     private static void spawnHitParticles(Player player, Vec3 end) {
         ClientLevel level = Minecraft.getInstance().level;
         Vec3 eye = player.getEyePosition();
@@ -101,7 +97,7 @@ public class RopeVisuals {
         BlockState block = level.getBlockState(hit.getBlockPos());
         BlockParticleOption particle = new BlockParticleOption(ParticleTypes.BLOCK, block);
         Vec3 surface = SableCompat.toWorld(level, hit.getLocation());
-        // Start just outside the face so the particles aren't stuck inside the block
+
         Vec3 at = surface.add(eye.subtract(surface).normalize().scale(0.1));
 
         for (int i = 0; i < HIT_PARTICLES; i++) {
@@ -118,7 +114,6 @@ public class RopeVisuals {
                 at.x, at.y, at.z, sound, SoundSource.PLAYERS, volume, pitch, false);
     }
 
-    /** Also runs without rendering, so sounds never depend on the rope being drawn. */
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         ClientLevel level = Minecraft.getInstance().level;

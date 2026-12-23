@@ -20,14 +20,12 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-/** Whole-body lean while sliding. The limb pose is in mixin/HumanoidModelMixin. */
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics", value = Dist.CLIENT)
 public class SlideAnimation {
-    // The built-in slide animation leans and lowers the body itself. These are for a chosen .fbani one
     private static final float LEAN_DEGREES = 30.0F;
 
     private static final float HIP_HEIGHT = 0.7F;
-    private static final float DROP = 0.55F; // how far the body sinks towards the ground
+    private static final float DROP = 0.55F;
 
     private static final Set<Integer> REMOTE_SLIDING = new HashSet<>();
 
@@ -37,7 +35,7 @@ public class SlideAnimation {
         } else {
             REMOTE_SLIDING.remove(entityId);
         }
-        // The pose may have arrived first, and been sized as a crawl
+
         var level = Minecraft.getInstance().level;
         if (level != null && level.getEntity(entityId) instanceof Player player) {
             player.refreshDimensions();
@@ -54,45 +52,47 @@ public class SlideAnimation {
     private static final float OUT_SECONDS = 0.2F;
 
     private static final class State {
-        float progress;      // 0 = standing, 1 = fully in the slide
+        float progress;
         long lastUpdate = System.currentTimeMillis();
+        long computedAt = -1L;
         long lastSliding;
         float wallProgress;
-        int wallSide;        // -1 wall on the left, 1 on the right
+        int wallSide;
         float runProgress;
-        float backProgress;  // 0 to 1: walking backward
+        float backProgress;
         float swingProgress;
-        float swayForward;   // smoothed speed relative to the body, blocks per tick
+        float swayForward;
         float swayRight;
-        float pitch;         // radians, + leans forward
-        float pitchRate;     // radians per second
+        float pitch;
+        float pitchRate;
         float flipFrom;
-        float flipTime = -1.0F; // -1 = not flipping
+        float flipTime = -1.0F;
         boolean wasOnRope;
-        float airTime;           // seconds spent off the ground
-        float dive;              // 0 to 1: forward dive while sliding in the air
-        float rollTime = -1.0F;  // -1 = not rolling
-        float rollFrom;          // body angle (degrees) when the roll started
-        float rollDropFrom;      // how far the body was sunk when the roll started
-        float fall;              // 0 to 1: falling pose, stronger the faster you fall
-        float jump;              // 0 to 1: jumping pose
-        boolean jumping;         // took off and still rising
+        float airTime;
+        float dive;
+        float rollTime = -1.0F;
+        float rollFrom;
+        float rollDropFrom;
+        float fall;
+        float jump;
+        boolean jumping;
         boolean wasGrounded;
         boolean wasOnWall;
-        float landSeconds;       // how long this landing lasts
-        float airPeak;           // fastest fall of the current airtime, for deaths
-        float impactSpeed;       // how fast the last landing was, and when
+        float landSeconds;
+        float airPeak;
+        float impactSpeed;
         long impactAt;
         boolean deathChecked;
-        boolean flop;            // died from or during a fall
-        float hang;              // 0 to 1: going limp while still in the air
-        float flopTime = -1.0F;  // -1 = not on the ground yet
-        float flopDirection = 1.0F; // 1 = onto the front, -1 = onto the back
-        float prone;             // 0 = up, 1 = lying flat
+        boolean flop;
+        float hang;
+        float flopTime = -1.0F;
+        float flopDirection = 1.0F;
+        float prone;
+        float fours;             // share of the crawl done on hands and knees, for gaps
         long lastProne;
-        float fallPeak;          // fastest fall since leaving the ground, blocks per tick
-        float landTime = -1.0F;  // -1 = not landing
-        float landStrength;      // 0 to 1, from how hard you hit
+        float fallPeak;
+        float landTime = -1.0F;
+        float landStrength;
     }
 
     private static final Map<Integer, State> STATES = new HashMap<>();
@@ -100,6 +100,11 @@ public class SlideAnimation {
     private static State update(Player player) {
         State state = STATES.computeIfAbsent(player.getId(), id -> new State());
         long now = System.currentTimeMillis();
+
+        if (state.computedAt == now) {
+            return state;
+        }
+        state.computedAt = now;
         float seconds = (now - state.lastUpdate) / 1000.0F;
         state.lastUpdate = now;
         state.airTime = player.onGround() ? 0.0F : state.airTime + seconds;
@@ -107,7 +112,7 @@ public class SlideAnimation {
         if (sliding) {
             state.lastSliding = now;
         }
-        // The slide pose only builds up on the ground. A very short hop off it (a step) keeps the pose as it is
+
         if (sliding && player.onGround()) {
             state.progress = Math.min(1.0F, state.progress + seconds / IN_SECONDS);
         } else if (!sliding || state.airTime > DIVE_DELAY) {
@@ -145,7 +150,7 @@ public class SlideAnimation {
         boolean backward = side == 0 && !isSliding(player) && mechanicsEnabled(player)
                 && player.onGround() && player.isAlive() && !player.isPassenger()
                 && !player.isCrouching() && !player.isInWater() && player.getPose() != Pose.SWIMMING
-                && forward < BACK_MIN_SPEED && -forward > Math.abs(right) * 0.6F; // not mostly sideways
+                && forward < BACK_MIN_SPEED && -forward > Math.abs(right) * 0.6F;
         state.backProgress = approach(state.backProgress, backward ? 1.0F : 0.0F, 12.0F, seconds);
         updatePitch(player, state, seconds, hooked, onRope);
         updateDive(player, state, seconds, hooked || side != 0);
@@ -154,44 +159,53 @@ public class SlideAnimation {
         return state;
     }
 
-    // ---------------------------------------------------------------- prone
-
     private static final float PRONE_SECONDS = 0.3F;
 
     private static void updateProne(Player player, State state, float seconds, long now) {
-        // Other players: lying in the swim pose on dry land without having just slid
-        boolean lying = player == Minecraft.getInstance().player
-                ? ModeMovement.isProne()
-                : player.getPose() == Pose.SWIMMING && !player.isInWater() && !isSliding(player)
-                && now - state.lastSliding > 300L;
+        boolean local = player == Minecraft.getInstance().player;
+        // Vanilla's swim pose on dry land, once any slide is over (others' slides arrive a little late)
+        boolean low = player.getPose() == Pose.SWIMMING && !player.isInWater() && !isSliding(player)
+                && !player.isFallFlying() && !player.isPassenger()
+                && (local || now - state.lastSliding > 300L);
+        // No room even to crouch: a gap, so crawl on fours
+        boolean gap = low && !SableCompat.noCollision(player, player.getDimensions(Pose.CROUCHING)
+                .makeBoundingBox(player.position()).deflate(1.0E-7));
+        boolean lying = gap || (local ? ModeMovement.isProne() : low);
         if (lying) {
             state.lastProne = now;
+        }
+        // Keep the style while getting up, so leaving a gap doesn't flash the belly crawl
+        if (lying) {
+            float change = seconds / PRONE_SECONDS;
+            state.fours = state.prone <= 0.0F ? (gap ? 1.0F : 0.0F)
+                    : Mth.clamp(state.fours + (gap ? change : -change), 0.0F, 1.0F);
         }
         state.prone = Mth.clamp(state.prone + (lying ? seconds : -seconds) / PRONE_SECONDS, 0.0F, 1.0F);
     }
 
-    /** 0 to 1. */
+    /** 0 = flat crawl, 1 = on hands and knees. Only means something while proneBlend is above 0. */
+    public static float foursBlend(Player player) {
+        return smooth(update(player).fours);
+    }
+
     public static float proneBlend(Player player) {
         return smooth(update(player).prone);
     }
 
-    // ---------------------------------------------------------------- air dive and somersault
-
     private static final float DIVE_LEAN_DEGREES = 55.0F;
-    private static final float DIVE_DELAY = 0.05F;    // airtime before diving (about one tick)
+    private static final float DIVE_DELAY = 0.05F;
     private static final float DIVE_IN_SECONDS = 0.1F;
     private static final float ROLL_SECONDS = 0.5F;
-    private static final float ROLL_MIN_DIVE = 0.35F; // how far into the dive you must be to roll on landing
-    private static final float ROLL_LIFT = 0.65F;     // raises the pivot so the head doesn't go through the floor
+    private static final float ROLL_MIN_DIVE = 0.35F;
+    private static final float ROLL_LIFT = 0.65F;
 
     private static void updateDive(Player player, State state, float seconds, boolean interrupted) {
-        // Not drawn for a while (such as in first person): don't play anything stale
         if (seconds > 0.25F) {
             state.dive = 0.0F;
             state.rollTime = -1.0F;
             return;
         }
-        // No air dive in realistic mode
+
         if (interrupted || Config.mode() == MovementMode.REALISTIC
                 || player.isInWater() || player.isPassenger() || player.isFallFlying()) {
             state.dive = 0.0F;
@@ -200,7 +214,6 @@ public class SlideAnimation {
         }
         boolean sliding = isSliding(player);
 
-        // Landed while still sliding: somersault, starting from the current dive angle
         if (state.rollTime < 0.0F && sliding && player.onGround() && state.dive >= ROLL_MIN_DIVE
                 && somersaultsAllowed()) {
             state.rollFrom = leanDegrees(player, state, blendOf(state, true));
@@ -232,7 +245,6 @@ public class SlideAnimation {
         return t * t * (3.0F - 2.0F * t);
     }
 
-    /** Body angle outside a roll: leaning back in a slide, forward in a dive. */
     private static float leanDegrees(Player player, State state, float blend) {
         return Mth.lerp(smooth(state.dive), -slideLean(player) * blend, DIVE_LEAN_DEGREES);
     }
@@ -249,7 +261,6 @@ public class SlideAnimation {
         return smooth(update(player).dive);
     }
 
-    /** 0 to 1: how tightly to curl up during the somersault. */
     public static float rollTuck(Player player) {
         float t = update(player).rollTime;
         if (t < 0.0F) {
@@ -258,17 +269,14 @@ public class SlideAnimation {
         return Mth.clamp(Math.min(t * 6.0F, (1.0F - t) * 4.0F), 0.0F, 1.0F);
     }
 
-    // ---------------------------------------------------------------- jumping, falling and landing
-
-    // Speeds are in blocks per tick
-    private static final float JUMP_MIN_SPEED = 0.2F;   // upward speed that counts as taking off
-    private static final float JUMP_FULL_SPEED = 0.4F;  // the jump pose eases out as you slow down towards the top
-    private static final float FALL_MIN_SPEED = 0.35F;  // the falling pose starts above this
-    private static final float LAND_MIN_SPEED = 0.3F;   // softer landings have no animation
-    private static final float FULL_FALL_SPEED = 1.5F;  // falling and landing poses are at their strongest here
+    private static final float JUMP_MIN_SPEED = 0.2F;
+    private static final float JUMP_FULL_SPEED = 0.4F;
+    private static final float FALL_MIN_SPEED = 0.35F;
+    private static final float LAND_MIN_SPEED = 0.3F;
+    private static final float FULL_FALL_SPEED = 1.5F;
     private static final float LAND_MIN_SECONDS = 0.25F;
     private static final float LAND_MAX_SECONDS = 0.55F;
-    private static final float LAND_LEG_ANGLE = 0.9F;   // radians, how far the legs split on the hardest landing
+    private static final float LAND_LEG_ANGLE = 0.9F;
 
     private static float fallAmount(float speed, float from) {
         return Mth.clamp((speed - from) / (FULL_FALL_SPEED - from), 0.0F, 1.0F);
@@ -309,7 +317,7 @@ public class SlideAnimation {
             state.jumping = false;
         } else {
             state.fallPeak = Math.max(state.fallPeak, -up);
-            state.landTime = -1.0F; // jumped again
+            state.landTime = -1.0F;
             if (tookOff && up > JUMP_MIN_SPEED) {
                 state.jumping = true;
             } else if (up <= 0.0F) {
@@ -338,7 +346,6 @@ public class SlideAnimation {
         return update(player).fall;
     }
 
-    /** 0 to 1: how deep into the landing pose. Hits fast, recovers slowly. */
     public static float landBlend(Player player) {
         State state = update(player);
         float t = state.landTime;
@@ -353,10 +360,8 @@ public class SlideAnimation {
         return LAND_LEG_ANGLE;
     }
 
-    // ---------------------------------------------------------------- death from a fall
-
-    private static final float FLOP_MIN_SPEED = 0.6F;  // blocks per tick; about where fall damage starts
-    private static final long FLOP_WINDOW_MS = 1000L;  // the death message can arrive after the landing
+    private static final float FLOP_MIN_SPEED = 0.6F;
+    private static final long FLOP_WINDOW_MS = 1000L;
     private static final float FLOP_SECONDS = 0.45F;
     private static final float HANG_DEGREES = 35.0F;
     private static final float LYING_HEIGHT = 0.15F;
@@ -403,13 +408,11 @@ public class SlideAnimation {
         return update(player).flop;
     }
 
-    /** 0 to 1: how far the body has gone over. */
     private static float flopProgress(State state) {
         float t = Mth.clamp(state.flopTime / 0.6F, 0.0F, 1.0F);
-        return t * t; // speeds up like a real fall
+        return t * t;
     }
 
-    /** 0 to 1 and back: the small bounce after hitting the ground. */
     public static float flopBounce(Player player) {
         return bounce(update(player));
     }
@@ -418,30 +421,26 @@ public class SlideAnimation {
         return state.flopTime <= 0.6F ? 0.0F : Mth.sin((state.flopTime - 0.6F) / 0.4F * Mth.PI);
     }
 
-    /** 1 = lying on the front, -1 = on the back. */
     public static float flopDirection(Player player) {
         return update(player).flopDirection;
     }
 
-    /** How limp the limbs are: partly while still in the air, fully once down. */
     public static float flopLimp(Player player) {
         State state = update(player);
         return Math.max(state.hang * 0.5F, flopProgress(state));
     }
 
-    // ---------------------------------------------------------------- grapple and katana
-
-    private static final float SWAY_SMOOTHING = 8.0F; // higher = legs react faster
+    private static final float SWAY_SMOOTHING = 8.0F;
 
     private static final float FLIP_SECONDS = 0.6F;
-    private static final float FLIP_MIN_RATE = 0.8F;  // how fast you must be rotating backwards
+    private static final float FLIP_MIN_RATE = 0.8F;
     private static final float MAX_PITCH = 2.8F;
 
     private static void updatePitch(Player player, State state, float seconds, boolean hooked, boolean onRope) {
         if (seconds <= 0.0F) {
             return;
         }
-        // Not drawn for a while (such as in first person): don't play anything stale
+
         if (seconds > 0.25F) {
             state.pitch = 0.0F;
             state.pitchRate = 0.0F;
@@ -484,10 +483,9 @@ public class SlideAnimation {
     private static float flipPitch(State state) {
         float t = Mth.clamp(state.flipTime, 0.0F, 1.0F);
         t = t * t * (3.0F - 2.0F * t);
-        return Mth.lerp(t, state.flipFrom, -Mth.TWO_PI); // backwards, ending upright
+        return Mth.lerp(t, state.flipFrom, -Mth.TWO_PI);
     }
 
-    /** 0 to 1: how tightly to hold the flip pose. */
     public static float flipTuck(Player player) {
         State state = update(player);
         if (state.flipTime < 0.0F) {
@@ -496,7 +494,6 @@ public class SlideAnimation {
         return Mth.clamp(Math.min(state.flipTime * 8.0F, (1.0F - state.flipTime) * 5.0F), 0.0F, 1.0F);
     }
 
-    /** Whole-body rotation from swinging or flipping, in radians. */
     public static float bodyPitch(Player player) {
         State state = update(player);
         return state.flipTime >= 0.0F ? flipPitch(state) : state.pitch;
@@ -519,8 +516,6 @@ public class SlideAnimation {
         return GrappleClient.holdingHook(player);
     }
 
-    // ---------------------------------------------------------------- running
-
     private static final float RUN_BLEND_SECONDS = 0.15F;
     private static final Set<Integer> REMOTE_ENABLED = new HashSet<>();
 
@@ -532,18 +527,14 @@ public class SlideAnimation {
 
     public static float runBlend(Player player) {
         State state = update(player);
-        return state.runProgress * (1.0F - state.backProgress); // no run cycle while backing up
+        return state.runProgress * (1.0F - state.backProgress);
     }
 
-    // ---------------------------------------------------------------- walking backward
-
-    private static final float BACK_MIN_SPEED = -0.03F; // blocks per tick, negative = backward
+    private static final float BACK_MIN_SPEED = -0.03F;
 
     public static float backBlend(Player player) {
         return update(player).backProgress;
     }
-
-    // ---------------------------------------------------------------- wall run
 
     private static final float WALL_TILT_DEGREES = 25.0F;
     private static final Map<Integer, Integer> REMOTE_WALL = new HashMap<>();
@@ -575,7 +566,6 @@ public class SlideAnimation {
         return wall.x * -Mth.cos(yaw) + wall.z * -Mth.sin(yaw) >= 0 ? 1 : -1;
     }
 
-    /** 0 to 1. Multiply by wallSide for the direction. */
     public static float wallBlend(Player player) {
         float t = update(player).wallProgress;
         return t * t * (3.0F - 2.0F * t);
@@ -596,13 +586,11 @@ public class SlideAnimation {
         if (side != lastSentSide || lastSentEnabled == null || enabled != lastSentEnabled) {
             lastSentSide = side;
             lastSentEnabled = enabled;
-            PacketDistributor.sendToServer(new WallRunPacket(0, side, enabled));
+            PacketDistributor.sendToServer(new MovementPackets.WallRunPacket(0, side, enabled));
         }
     }
 
-    /** How strongly to apply the slide pose. Briefly goes past 1 on the way in, for a sense of impact. */
     public static float blend(Player player) {
-        // The overshoot is for hitting the ground only
         return blendOf(update(player), isSliding(player) && player.onGround());
     }
 
@@ -610,12 +598,11 @@ public class SlideAnimation {
         float t = state.progress;
         if (sliding) {
             float u = t - 1.0F;
-            return 1.0F + 2.7F * u * u * u + 1.7F * u * u; // ease out with overshoot
+            return 1.0F + 2.7F * u * u * u + 1.7F * u * u;
         }
         return t * t * (3.0F - 2.0F * t);
     }
 
-    /** Keeps the swim pose hidden until vanilla has finished fading it out after a slide. */
     public static boolean hideSwim(Player player) {
         State state = update(player);
         long now = System.currentTimeMillis();
@@ -639,7 +626,6 @@ public class SlideAnimation {
         event.getPoseStack().pushPose();
         State body = update(player);
         if (body.flop) {
-            // Replaces every other body movement
             float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
             float down = flopProgress(body);
             float angle = Mth.lerp(down, HANG_DEGREES * body.hang, 90.0F - 7.0F * bounce(body));
@@ -653,9 +639,9 @@ public class SlideAnimation {
         }
         float prone = smooth(body.prone);
         if (prone > 0.0F) {
-            return; // the crawl animation poses the whole body itself
+            return;
         }
-        // Splitting the legs lifts the feet, so lower the body by the same amount
+
         float legs = LAND_LEG_ANGLE * landBlend(player);
         if (legs > 0.0F) {
             event.getPoseStack().translate(0.0F, -HIP_HEIGHT * (1.0F - Mth.cos(legs)), 0.0F);
@@ -667,7 +653,7 @@ public class SlideAnimation {
         boolean rolling = state.rollTime >= 0.0F;
         if (Math.abs(pitch) > 0.001F && blend <= 0.0F && !rolling) {
             float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
-            // Swing and flip around the hips
+
             event.getPoseStack().translate(0.0F, HIP_HEIGHT, 0.0F);
             event.getPoseStack().mulPose(Axis.YP.rotationDegrees(-yaw));
             event.getPoseStack().mulPose(Axis.XP.rotation(pitch));
@@ -676,7 +662,7 @@ public class SlideAnimation {
         }
         if (wall > 0.0F && blend <= 0.0F && !rolling) {
             float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
-            // Tilt away from the wall, around the hips
+
             event.getPoseStack().translate(0.0F, HIP_HEIGHT, 0.0F);
             event.getPoseStack().mulPose(Axis.YP.rotationDegrees(-yaw));
             event.getPoseStack().mulPose(Axis.ZP.rotationDegrees(-wallSide(player) * WALL_TILT_DEGREES * wall));
@@ -686,16 +672,16 @@ public class SlideAnimation {
         if (blend > 0.0F || state.dive > 0.0F || rolling) {
             float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
             float angle = leanDegrees(player, state, blend);
-            float drop = slideDrop(player) * blend * (1.0F - smooth(state.dive)); // no sinking while in the air
+            float drop = slideDrop(player) * blend * (1.0F - smooth(state.dive));
             float lift = 0.0F;
             if (rolling) {
                 float t = smooth(state.rollTime);
-                // One full turn forwards, ending in the slide's lean
+
                 angle = Mth.lerp(t, state.rollFrom, 360.0F - slideLean(player) * blend);
                 drop = Mth.lerp(t, state.rollDropFrom, slideDrop(player) * blend);
                 lift = Mth.sin(state.rollTime * Mth.PI) * ROLL_LIFT;
             }
-            // Sink (or rise), then rotate around the hips
+
             event.getPoseStack().translate(0.0F, HIP_HEIGHT - drop + lift, 0.0F);
             event.getPoseStack().mulPose(Axis.YP.rotationDegrees(-yaw));
             event.getPoseStack().mulPose(Axis.XP.rotationDegrees(angle));

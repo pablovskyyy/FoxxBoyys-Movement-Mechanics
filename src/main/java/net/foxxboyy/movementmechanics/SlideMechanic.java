@@ -9,34 +9,28 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
-
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
+import net.neoforged.neoforge.event.entity.EntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics")
 public class SlideMechanic {
-
-    // Tuning constants (move to Config if you want server config sliders)
     public static final double SLIDE_DAMAGE_MIN_SPEED = 0.35;
-    // Reduced baseline damage; better boots increase the tackle multiplier.
+
     private static final double SLIDE_BASE_DAMAGE = 0.5;
     private static final double SLIDE_DAMAGE_PER_SPEED = 2.0;
     private static final double SLIDE_MAX_DAMAGE = 6.0;
     private static final double MAX_TACKLE_DISTANCE = 3.2;
 
-
-    /**
-     * Better boots increase slide-tackle damage.
-     */
     private static double getBootDamageMultiplier(Player player) {
         Item boots = player.getItemBySlot(EquipmentSlot.FEET).getItem();
 
@@ -47,11 +41,9 @@ public class SlideMechanic {
         if (boots == Items.GOLDEN_BOOTS) return 1.0;
         if (boots == Items.LEATHER_BOOTS) return 0.7;
 
-        // No boots or an unrecognised modded pair.
         return 0.5;
     }
 
-    // player -> ticks spent sliding
     private static final Map<UUID, Integer> SLIDING = new HashMap<>();
 
     static boolean isSliding(UUID player) {
@@ -71,7 +63,7 @@ public class SlideMechanic {
 
             SLIDING.put(player.getUUID(), 0);
             player.setPose(Pose.SWIMMING);
-            player.refreshDimensions(); // in case the pose was already this one
+            player.refreshDimensions();
         }
     }
 
@@ -158,4 +150,33 @@ public class SlideMechanic {
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         SLIDING.remove(event.getEntity().getUUID());
     }
-}
+
+    private static final float CRAWL_HEIGHT = 0.45F;
+
+    @SubscribeEvent
+    public static void changePlayerSize(EntityEvent.Size event) {
+        Entity entity = event.getEntity();
+
+        if (!(entity instanceof Player player)) {
+            return;
+        }
+
+        if (!Config.SPEC.isLoaded()) {
+            return;
+        }
+
+        if (event.getPose() == Pose.SWIMMING
+                && !player.isInWater()
+                && !player.isSwimming()) {
+            try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
+                boolean sliding = player.level().isClientSide
+                        ? SlideAnimation.isSliding(player)
+                        : SlideMechanic.isSliding(player.getUUID());
+                event.setNewSize(EntityDimensions.fixed(
+                        0.6F,
+                        sliding ? (float) Config.SLIDE_HITBOX_HEIGHT.get() : CRAWL_HEIGHT
+                ));
+            }
+        }
+    }
+}

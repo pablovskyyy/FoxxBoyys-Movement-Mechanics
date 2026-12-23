@@ -10,19 +10,12 @@ import net.minecraft.resources.ResourceLocation;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
 
-/**
- * SERVER config: register it with ModConfig.Type.SERVER in the main mod class.
- * NeoForge syncs it to every client that joins, so all players on a server share
- * the same values. Check Config.SPEC.isLoaded() before reading values from
- * code that can run when no world/server is joined.
- */
 public class Config {
-
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
     public static final class DoubleSetting {
-        private final ModConfigSpec.DoubleValue[] values; // one per profile
-        private final BoolSetting toggle; // null = always on
+        private final ModConfigSpec.DoubleValue[] values;
+        private final BoolSetting toggle;
         private final double offValue;
 
         private DoubleSetting(ModConfigSpec.DoubleValue[] values, BoolSetting toggle, double offValue) {
@@ -31,7 +24,6 @@ public class Config {
             this.offValue = offValue;
         }
 
-        /** Reads as offValue while the feature is switched off. */
         private DoubleSetting gatedBy(BoolSetting toggle, double offValue) {
             return new DoubleSetting(values, toggle, offValue);
         }
@@ -42,7 +34,7 @@ public class Config {
     }
 
     public static final class IntSetting {
-        private final ModConfigSpec.IntValue[] values; // one per profile
+        private final ModConfigSpec.IntValue[] values;
 
         private IntSetting(ModConfigSpec.IntValue[] values) {
             this.values = values;
@@ -54,13 +46,13 @@ public class Config {
     }
 
     public static final class BoolSetting {
-        private final ModConfigSpec.BooleanValue[] values; // one per profile
+        private final ModConfigSpec.BooleanValue[] values;
 
         private BoolSetting(ModConfigSpec.BooleanValue[] values) {
             this.values = values;
         }
 
-        private boolean grapple; // forced on in Team Fortress mode by teamFortressGrapple
+        private boolean grapple;
 
         private BoolSetting allowedInTeamFortress() {
             grapple = true;
@@ -75,7 +67,6 @@ public class Config {
         }
     }
 
-    /** A block list that reads as empty while its feature is switched off. */
     public static final class ListSetting {
         private final ModConfigSpec.ConfigValue<List<? extends String>> value;
         private final BoolSetting toggle;
@@ -90,8 +81,7 @@ public class Config {
         }
     }
 
-    /** One set of values: a movement mode, or a Team Fortress 2 class (tfClass is null for a mode). */
-    private record Profile(MovementMode mode, TF2Class tfClass) {
+    private record Profile(MovementMode mode, PlayerClasses.TF2Class tfClass) {
         int index() {
             return tfClass == null ? mode.ordinal() : MovementMode.values().length + tfClass.ordinal();
         }
@@ -101,15 +91,14 @@ public class Config {
         }
     }
 
-    private static final int PROFILES = MovementMode.values().length + TF2Class.values().length;
+    private static final int PROFILES = MovementMode.values().length + PlayerClasses.TF2Class.values().length;
 
     private static int profile() {
         MovementMode mode = mode();
-        TF2Class tfClass = mode == MovementMode.TEAM_FORTRESS ? PlayerClasses.current() : null;
+        PlayerClasses.TF2Class tfClass = mode == MovementMode.TEAM_FORTRESS ? PlayerClasses.current() : null;
         return new Profile(mode, tfClass).index();
     }
 
-    /** A setting that every profile gets its own copy of. */
     private record Definition(String section, Consumer<Profile> define) {}
 
     private static final List<Definition> DEFINITIONS = new ArrayList<>();
@@ -138,29 +127,25 @@ public class Config {
 
     public static final ModConfigSpec.EnumValue<MovementMode> MOVEMENT_MODE;
 
-    /** The active movement mode. Karlson until a config is loaded. */
     public static MovementMode mode() {
         if (!SPEC.isLoaded()) {
             return MovementMode.KARLSON;
         }
-        // Clients are told of changes made with /preset; the server reads its own config
+
         MovementMode synced = PlayerClasses.syncedMode();
         return synced != null ? synced : MOVEMENT_MODE.get();
     }
 
-    // General
     public static final ModConfigSpec.BooleanValue ENABLED_BY_DEFAULT;
     public static final ModConfigSpec.BooleanValue ALLOW_PLAYER_TOGGLE;
     public static final ModConfigSpec.BooleanValue TEAM_FORTRESS_GRAPPLE;
     public static final ModConfigSpec.DoubleValue PLAYER_WEIGHT;
     public static final BoolSetting AUTO_SPRINT;
 
-    // Team Fortress 2 classes
     public static final ModConfigSpec.BooleanValue PLAYERS_CAN_PICK_CLASS;
-    public static final Map<TF2Class, ModConfigSpec.ConfigValue<List<? extends String>>> CLASS_PLAYERS =
-            new EnumMap<>(TF2Class.class);
+    public static final Map<PlayerClasses.TF2Class, ModConfigSpec.ConfigValue<List<? extends String>>> CLASS_PLAYERS =
+            new EnumMap<>(PlayerClasses.TF2Class.class);
 
-    // Slide
     public static final BoolSetting SLIDE_REQUIRES_GROUND;
     public static final BoolSetting SLIDE_REQUIRES_HOLD;
     public static final DoubleSetting START_SPEED;
@@ -173,7 +158,6 @@ public class Config {
     public static final DoubleSetting SLIDE_DECEL;
     public static final IntSetting MAX_SLIDE_TICKS;
 
-    // Jumping
     public static final DoubleSetting JUMP_MIN_FRACTION;
     public static final DoubleSetting JUMP_ADD;
     public static final DoubleSetting JUMP_HEIGHT;
@@ -182,7 +166,6 @@ public class Config {
     public static final BoolSetting BUNNY_HOP;
     public static final BoolSetting NORMAL_JUMP_ADDS_SPEED;
 
-    // Air control
     public static final DoubleSetting AIR_DRAG;
     public static final DoubleSetting AIR_STEER;
     public static final DoubleSetting AIR_STEER_MIN_SPEED;
@@ -190,7 +173,6 @@ public class Config {
     public static final BoolSetting STRAFE_GAIN_ENABLED;
     public static final DoubleSetting STRAFE_GAIN;
 
-    // Wall run
     public static final BoolSetting WALLS_ENABLED;
     public static final DoubleSetting WALL_MIN_SIZE;
     public static final DoubleSetting WALL_CHECK_DISTANCE;
@@ -204,25 +186,21 @@ public class Config {
     public static final IntSetting WALL_RUN_MAX_TICKS;
     public static final IntSetting WALL_COOLDOWN_TICKS;
 
-    // Wall jump
     public static final BoolSetting WALL_JUMPS_ENABLED;
     public static final DoubleSetting WALL_JUMP_HEIGHT;
     public static final DoubleSetting WALL_JUMP_PUSH;
     public static final DoubleSetting WALL_JUMP_KEEP_SPEED;
 
-    // Gravity
     public static final DoubleSetting GRAVITY_SCALE;
     public static final DoubleSetting FALL_ACCELERATION;
     public static final DoubleSetting FALL_MAX_SPEED;
 
-    // Slow motion
     public static final BoolSetting SLOW_MO_ENABLED;
     public static final DoubleSetting SLOW_MO_SPEED;
     public static final DoubleSetting SLOW_MO_THRESHOLD;
     public static final DoubleSetting SLOW_MO_SECONDS;
     public static final DoubleSetting SLOW_MO_COOLDOWN_SECONDS;
 
-    // Grappling hook / Katana
     public static final BoolSetting GRAPPLE_ENABLED;
     public static final BoolSetting GRAPPLE_MOB_ENABLED;
     public static final BoolSetting GRAPPLE_PLAYER_ENABLED;
@@ -285,13 +263,10 @@ public class Config {
     public static final DoubleSetting SWIMMING_FRACTION;
     public static final ModConfigSpec SPEC;
 
-    /** 1 Hammer unit = 1 inch = 0.0254 blocks, and there are 20 ticks in a second. */
     static final double HU_PER_SECOND = 0.0254 / 20.0;
 
-    /** Team Fortress 2 lets bunny hops reach 1.2 times the class's running speed. */
     private static final double TF2_HOP_CAP = 1.2;
 
-    /** The class's running speed in blocks per tick (Team Fortress mode). */
     static double runSpeed() {
         return HAMMER_SPEED.get() * HU_PER_SECOND;
     }
@@ -300,15 +275,13 @@ public class Config {
         return mode() == MovementMode.TEAM_FORTRESS ? runSpeed() * TF2_HOP_CAP : MAX_SPEED.get();
     }
 
-    /** Speed a badly timed bunny hop falls back to. */
     static double groundLimit() {
         return mode() == MovementMode.TEAM_FORTRESS ? runSpeed() : 0.28 * GROUND_SPEED_MULTIPLIER.get();
     }
 
-    /** In Team Fortress mode the Scout, and only the Scout, double jumps. */
     static boolean doubleJump() {
         return mode() == MovementMode.TEAM_FORTRESS
-                ? PlayerClasses.current() == TF2Class.SCOUT
+                ? PlayerClasses.current() == PlayerClasses.TF2Class.SCOUT
                 : DOUBLE_JUMP_ENABLED.get();
     }
 
@@ -348,14 +321,13 @@ public class Config {
                 .comment("Let players choose their own class with /tf2class join")
                 .define("playersCanPickClass", true);
 
-        for (TF2Class c : TF2Class.values()) {
+        for (PlayerClasses.TF2Class c : PlayerClasses.TF2Class.values()) {
             CLASS_PLAYERS.put(c, BUILDER.defineListAllowEmpty(c.key,
                     List.of(), () -> "PlayerName", entry -> entry instanceof String));
         }
 
         BUILDER.pop();
 
-        // Every movement feature can be switched on or off here
         section = "features";
 
         SLIDE_ENABLED = bool("slideEnabled",
@@ -869,7 +841,7 @@ public class Config {
         }
 
         BUILDER.push("teamFortressClasses");
-        for (TF2Class c : TF2Class.values()) {
+        for (PlayerClasses.TF2Class c : PlayerClasses.TF2Class.values()) {
             BUILDER.push(c.key);
             defineProfile(new Profile(MovementMode.TEAM_FORTRESS, c));
             BUILDER.pop();

@@ -14,7 +14,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Moves the main hand item the way the player's animations say, apart from the arm. */
 @Mixin(ItemInHandLayer.class)
 public class ItemInHandLayerMixin {
     @Inject(method = "renderArmWithItem", at = @At(value = "INVOKE",

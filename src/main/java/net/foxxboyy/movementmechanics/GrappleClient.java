@@ -15,7 +15,6 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -61,14 +60,11 @@ import java.util.Optional;
         value = Dist.CLIENT
 )
 public class GrappleClient {
-
-    /** A mob/player (entity), a snapBlocks block, or a plain block point (both null). */
     private record Target(Vec3 point, Entity entity, BlockPos block) {
         boolean isEntity() {
             return entity != null;
         }
 
-        /** Entities and snap blocks get the rotating square. */
         boolean isMarked() {
             return entity != null || block != null;
         }
@@ -80,46 +76,34 @@ public class GrappleClient {
 
     private record RemoteRope(int targetEntityId, Vec3 anchor) {}
 
-    public static final ResourceLocation GRAPPLE_HOOK_TEXTURE =
-            ResourceLocation.fromNamespaceAndPath("foxxboyysmovementmechanics", "textures/item/grapple_hook.png");
-
     private static final double MIN_ROPE = 1.5;
     private static final double MOB_PULL_STOP_DISTANCE = 0.3;
     private static final double GRAPPLE_SLICE_MAX_DISTANCE = 2.6;
     private static final double MAX_GRAPPLE_DISTANCE = 28.0;
 
-    // Look cone for slicing
     private static final double SLICE_MIN_LOOK_DOT = 0.35;
 
-    // Small input buffer (ms) so clicking right before entering range still feels snappy
     private static final long SLICE_BUFFER_MS = 180L;
 
-    // Lowered pull & cap multipliers
     private static final double PULL_SPEED_MULT = 0.65;
     private static final double MAX_SPEED_MULT = 0.65;
 
-    // Vanilla per-tick friction values, compensated while hooked
     private static final double VANILLA_AIR_FRICTION = 0.91;
     private static final double VANILLA_VERTICAL_DRAG = 0.98;
     private static final double VANILLA_WATER_FRICTION = 0.80;
 
-    // Distance-based hook delay (in client/player ticks)
     private static final int MIN_DELAY_TICKS = 1;
     private static final int MAX_DELAY_TICKS = 7;
     private static final double BLOCKS_PER_DELAY_TICK = 6.0;
 
-    // Target lock stability
     private static final double LOCK_SWITCH_FACTOR = 0.75;
     private static final double LOCK_MAX_DRIFT_SQ = 1.25 * 1.25;
     private static final double AIMING_DOWN_THRESHOLD = -0.35;
 
-    // Hard cap (in blocks) on how far off a target's hitbox the crosshair may be and still pick it
     private static final double MOB_MAX_SNAP_RADIUS = 0.35;
 
-    // Target snap distance only starts growing above this speed (a bit more than sprinting)
     private static final double MOB_SNAP_BONUS_START_SPEED = 0.3;
 
-    // Elytra: dives are far faster than a normal swing, so gliding gets its own speed cap
     private static final double GLIDE_MAX_SPEED = 4.0;
     private static final double VANILLA_GLIDE_FRICTION = 0.99;
     private static final float VIEW_FOLLOW = 0.2F;
@@ -130,11 +114,11 @@ public class GrappleClient {
 
     private static boolean hooked = false;
     private static int hookedTicks;
-    private static final int LIFT_TICKS = 10;       // no ground friction this long after attaching
-    private static final double SWING_SPEED = 0.35; // faster than sprinting, so walking on a slack rope is normal
-    private static Vec3 anchor = Vec3.ZERO;       // where the rope ends in the world
-    private static Vec3 anchorRaw = Vec3.ZERO;    // same point, fixed to its ship if it is on one
-    private static Vec3 anchorCarry = Vec3.ZERO;  // how far a ship moved the anchor this tick
+    private static final int LIFT_TICKS = 10;
+    private static final double SWING_SPEED = 0.35;
+    private static Vec3 anchor = Vec3.ZERO;
+    private static Vec3 anchorRaw = Vec3.ZERO;
+    private static Vec3 anchorCarry = Vec3.ZERO;
     private static Entity hookedEntity = null;
     private static BlockPos hookedBlock = null;
     private static double ropeLimit = 0;
@@ -143,10 +127,8 @@ public class GrappleClient {
     private static double ropeTarget = 0;
     private static double initialAttachSpeed = 0.0;
 
-    // Multiplayer ropes from tracking players
     private static final Map<Integer, RemoteRope> REMOTE_ROPES = new HashMap<>();
 
-    // Pending hook state for distance-based delay
     private static boolean pendingHook = false;
     private static int pendingDelayTicks = 0;
     private static Target pendingTarget = null;
@@ -155,22 +137,18 @@ public class GrappleClient {
     private static Vec3 lockedPreview = null;
     private static boolean previousUseDown = false;
 
-    // Responsive timed-click + buffer state
     private static long bufferedSliceUntilMillis = 0L;
     private static boolean attackLockedUntilRelease = false;
 
-    // Ready-to-use sound edge detection
     private static boolean wasSliceReady = false;
     private static long lastSliceReadySoundMs = 0L;
     private static final long SLICE_READY_SOUND_COOLDOWN_MS = 250L;
 
-    // Sword swap cooldown and grace window
     private static final int SWORD_GRACE_TICKS = 6;
     private static final int SWAP_REQUEST_COOLDOWN_TICKS = 5;
     private static int swapCooldownTicks = 0;
     private static int outOfRangeTicks = 0;
 
-    // TF2 / Titanfall 2 hook state
     private static int refireTicks = 0;
     private static int charges = GrappleStyle.TF_CHARGES;
     private static int rechargeTicks = 0;
@@ -214,7 +192,6 @@ public class GrappleClient {
                                         double x, double y, double z) {
         LocalPlayer local = Minecraft.getInstance().player;
         if (local != null && playerId == local.getId()) {
-            // The server refused or ended our own hook
             if (!isHooked) {
                 clearPending();
                 if (hooked) {
@@ -241,7 +218,6 @@ public class GrappleClient {
                 return false;
             }
 
-            // Don't allow grappling players who are already being grappled.
             if (isRemotePlayerHooked(targetPlayer.getId())) {
                 return false;
             }
@@ -273,8 +249,6 @@ public class GrappleClient {
         return isLookingAtTarget(player, target) && currentSpeed(player) >= Config.GRAPPLE_SLICE_MIN_SPEED.get();
     }
 
-    // ------------------------------------------------------------------ input
-
     @SubscribeEvent
     public static void onUseKey(InputEvent.InteractionKeyMappingTriggered event) {
         if (!event.isUseItem() || !configLoaded() || !Config.GRAPPLE_ENABLED.get()) {
@@ -296,7 +270,7 @@ public class GrappleClient {
         }
         ItemStack held = player.getMainHandItem();
 
-        if (held.getItem() instanceof GrappleItem) {
+        if (held.getItem() instanceof ModItems.GrappleItem) {
             event.setCanceled(true);
             event.setSwingHand(false);
             return;
@@ -329,11 +303,9 @@ public class GrappleClient {
         player.swing(InteractionHand.MAIN_HAND);
         swapCooldownTicks = SWAP_REQUEST_COOLDOWN_TICKS;
 
-        GrappleSlicePacket.send(target.getId(), speed);
+        GrapplePackets.GrappleSlicePacket.send(target.getId(), speed);
         release(player);
     }
-
-    // ------------------------------------------------------------ client ticks
 
     @SubscribeEvent
     public static void onClientTickPre(ClientTickEvent.Pre event) {
@@ -347,7 +319,6 @@ public class GrappleClient {
 
         if (GrappleSwordSwap.isSliceSword(player.getMainHandItem())) {
             while (mc.options.keyDrop.consumeClick()) {
-                // Consume drop inputs while holding the temporary slice sword
             }
         }
     }
@@ -378,7 +349,7 @@ public class GrappleClient {
             attackLockedUntilRelease = false;
         }
 
-        boolean useDown = mc.options.keyUse.isDown() && !CoverClient.active(); // right click peeks in cover
+        boolean useDown = mc.options.keyUse.isDown() && !CoverClient.active();
         boolean holdingSword = GrappleSwordSwap.isSliceSword(player.getMainHandItem());
 
         if (!holdingHook(player)) {
@@ -397,7 +368,6 @@ public class GrappleClient {
         boolean tapToFire = style == GrappleStyle.TITANFALL;
 
         if (hooked) {
-            // Titanfall: tap to fire, tap again to let go. The others: hold.
             if (tapToFire ? useDown && !previousUseDown : !useDown) {
                 release(player);
             } else if (hookedEntity != null) {
@@ -434,7 +404,6 @@ public class GrappleClient {
                 attach(player, pendingTarget);
             }
         } else {
-            // preview is updated every frame, so this is the spot the player was looking at
             boolean fire = useDown && !previousUseDown && preview != null && refireTicks == 0;
             if (fire && tapToFire) {
                 if (charges > 0) {
@@ -470,10 +439,11 @@ public class GrappleClient {
             return;
         }
         swapCooldownTicks = SWAP_REQUEST_COOLDOWN_TICKS;
-        GrappleSwapPacket.send(toSword, currentSpeed(player));
+        GrapplePackets.GrappleSwapPacket.send(toSword, currentSpeed(player));
     }
 
-    // ------------------------------------------------- per-frame aiming
+    private static final long PREVIEW_NANOS = 16_000_000L;
+    private static long previewAt;
 
     private static void updatePreview(Minecraft mc, LocalPlayer player, Camera camera, float partial) {
         if (hooked || pendingHook) {
@@ -484,12 +454,16 @@ public class GrappleClient {
             return;
         }
 
+        long now = System.nanoTime();
+        if (now - previewAt < PREVIEW_NANOS) {
+            return;
+        }
+        previewAt = now;
+
         boolean firstPerson = mc.options.getCameraType().isFirstPerson();
         Vec3 eye = firstPerson ? camera.getPosition() : player.getEyePosition(partial);
         Vec3 look = firstPerson ? new Vec3(camera.getLookVector()) : player.getViewVector(partial);
 
-        // A moving sub level is drawn slightly off from where its blocks are for raycasts,
-        // so shift the ray by that difference to hit what is on screen
         Level level = player.level();
         var hit = level.clip(new ClipContext(eye, eye.add(look.scale(effectiveRange())),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
@@ -500,8 +474,6 @@ public class GrappleClient {
 
         preview = findTarget(player, eye, look);
     }
-
-    // ------------------------------------------------- mob indicator animation
 
     private static Target mark = null;
     private static float markScale = 0.0F;
@@ -545,15 +517,13 @@ public class GrappleClient {
         }
     }
 
-    // ------------------------------------------------- no equip animation on swap
-
     private static final Logger LOGGER = LogUtils.getLogger();
     private static Field rendererField;
     private static Field mainHandItemField;
     private static boolean swapAnimationFixBroken = false;
 
     private static boolean isHookKind(ItemStack stack) {
-        return stack.getItem() instanceof GrappleItem || GrappleSwordSwap.isSliceSword(stack);
+        return stack.getItem() instanceof ModItems.GrappleItem || GrappleSwordSwap.isSliceSword(stack);
     }
 
     private static void skipSwapAnimation(Minecraft mc, LocalPlayer player) {
@@ -607,8 +577,6 @@ public class GrappleClient {
             LOGGER.warn("Could not skip the grapple/sword swap animation; the vanilla equip animation will play", t);
         }
     }
-
-    // ------------------------------------------------------------ attach / let go
 
     private static boolean isHookedEntityValid(LocalPlayer player) {
         if (hookedEntity == null) {
@@ -707,12 +675,12 @@ public class GrappleClient {
         clearPending();
 
         int targetId = hookedEntity != null ? hookedEntity.getId() : -1;
-        GrappleRopePacket.sendHooked(targetId, anchorRaw.x, anchorRaw.y, anchorRaw.z);
+        GrapplePackets.GrappleRopePacket.sendHooked(targetId, anchorRaw.x, anchorRaw.y, anchorRaw.z);
     }
 
     private static void release(LocalPlayer player) {
         if (hooked) {
-            GrappleRopePacket.sendReleased();
+            GrapplePackets.GrappleRopePacket.sendReleased();
             if (GrappleStyle.current() == GrappleStyle.TF2) {
                 refireTicks = GrappleStyle.TF2_REFIRE_TICKS;
             }
@@ -730,7 +698,7 @@ public class GrappleClient {
         clearPending();
 
         double armorMult = ArmorMomentum.buildUpMultiplier(player);
-        // TF2 and Titanfall keep whatever speed you let go with
+
         Vec3 v = GrappleStyle.current() == GrappleStyle.KATANA
                 ? capVelocity(player, player.getDeltaMovement().subtract(anchorCarry), armorMult).add(anchorCarry)
                 : player.getDeltaMovement();
@@ -740,8 +708,6 @@ public class GrappleClient {
             SlideClient.carryMomentum(v);
         }
     }
-
-    // ---------------------------------------------------------------- physics
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onPlayerTickPost(PlayerTickEvent.Post event) {
@@ -786,7 +752,7 @@ public class GrappleClient {
         GrappleStyle style = GrappleStyle.current();
         boolean pulling = hookedTicks <= LIFT_TICKS
                 || (style == GrappleStyle.KATANA && ropeLimit > ropeTarget + 1.0E-6);
-        // Must run before the physics below, which only compensates air friction when not on the ground
+
         skipGroundFriction(player, style, pulling);
 
         if (style != GrappleStyle.KATANA) {
@@ -883,27 +849,22 @@ public class GrappleClient {
         turnWithRope(player);
     }
 
-    /**
-     * Lets a fast swing skim along the ground without friction taking its speed. Nothing lifts the
-     * player: gravity and the rope still decide where they go.
-     */
     private static void skipGroundFriction(LocalPlayer player, GrappleStyle style, boolean pulling) {
         if (!player.onGround() || player.isInWater() || player.isFallFlying()) {
             return;
         }
         if (!pulling && player.getDeltaMovement().horizontalDistance() < SWING_SPEED) {
-            return; // hanging still or walking: normal footing
+            return;
         }
         Minecraft mc = Minecraft.getInstance();
-        // Jump here, so the jump doesn't start with a tick of ground friction
+
         if (style == GrappleStyle.KATANA && mc.screen == null && mc.options.keyJump.isDown()) {
             player.jumpFromGround();
         }
-        // Friction next tick goes by this flag
+
         player.setOnGround(false);
     }
 
-    /** The TF2 and Titanfall 2 hooks. */
     private static void pull(LocalPlayer player, GrappleStyle style) {
         Minecraft mc = Minecraft.getInstance();
         boolean jumpDown = mc.screen == null && mc.options.keyJump.isDown();
@@ -913,7 +874,7 @@ public class GrappleClient {
         Vec3 toAnchor = anchor.subtract(center(player));
 
         if (style == GrappleStyle.TF2) {
-            if (jumpPressed) { // jump off the rope with an upward kick
+            if (jumpPressed) {
                 release(player);
                 Vec3 v = player.getDeltaMovement();
                 v = new Vec3(v.x, Math.max(v.y, GrappleStyle.TF2_JUMP_OFF), v.z);
@@ -921,12 +882,11 @@ public class GrappleClient {
                 SlideClient.carryMomentum(v);
                 return;
             }
-            // Arriving leaves you hanging until the button is let go
+
             player.setDeltaMovement(GrappleStyle.tf2Velocity(toAnchor).add(anchorCarry));
             return;
         }
 
-        // Titanfall lets go when you arrive, or when the anchor stays out of sight
         boolean visible = hookedEntity != null || hookedBlock != null
                 || clearLine(player.level(), player, player.getEyePosition(), anchorRaw);
         hiddenTicks = visible ? 0 : hiddenTicks + 1;
@@ -938,7 +898,7 @@ public class GrappleClient {
 
         Vec3 v = GrappleStyle.titanfallVelocity(player,
                 player.getDeltaMovement().subtract(anchorCarry), toAnchor);
-        if (jumpPressed && !jumpBoostUsed) { // jump jets while grappling, to sling over the anchor
+        if (jumpPressed && !jumpBoostUsed) {
             jumpBoostUsed = true;
             v = new Vec3(v.x, Math.max(v.y, 0) + GrappleStyle.TF_JUMP_BOOST, v.z);
         }
@@ -998,8 +958,6 @@ public class GrappleClient {
     private static Vec3 center(LocalPlayer player) {
         return player.position().add(0, player.getBbHeight() * 0.5, 0);
     }
-
-    // --------------------------------------------------------------- targeting
 
     private static Target findTarget(LocalPlayer player, Vec3 eye, Vec3 look) {
         Level level = player.level();
@@ -1100,11 +1058,10 @@ public class GrappleClient {
         return bestCandidate != null ? pointTarget(player, bestCandidate) : null;
     }
 
-    /** An aim-assisted point that touches a snap block becomes a normal snap to that block. */
     private static Target pointTarget(LocalPlayer player, Vec3 point) {
         Level level = player.level();
         double range = effectiveRange();
-        // Surface points sit on block faces, so look a hair to each side
+
         for (BlockPos pos : BlockPos.betweenClosed(
                 BlockPos.containing(point.x - 1.0E-4, point.y - 1.0E-4, point.z - 1.0E-4),
                 BlockPos.containing(point.x + 1.0E-4, point.y + 1.0E-4, point.z + 1.0E-4))) {
@@ -1149,14 +1106,13 @@ public class GrappleClient {
                 continue;
             }
 
-            // No aim assist on what the player can't see: the crosshair has to be on the hitbox itself
             boolean unseen = entity.isInvisibleTo(player) && !entity.isCurrentlyGlowing();
             AABB inflated = unseen ? entity.getBoundingBox() : entity.getBoundingBox().inflate(snapRadius);
             Optional<Vec3> clip = inflated.clip(eye, eye.add(look.scale(range)));
             if (clip.isEmpty() && !inflated.contains(eye)) {
                 continue;
             }
-            // The speed bonus can reach behind a block, which would also be aim assist
+
             if (unseen && clip.isPresent() && clip.get().distanceToSqr(eye) > blockDistSq) {
                 continue;
             }
@@ -1176,7 +1132,7 @@ public class GrappleClient {
 
     private static boolean isNoHookBlock(BlockState state) {
         List<?> ids = Config.GRAPPLE_NO_HOOK_BLOCKS.get();
-        if (ids != noHookListCached) {   // config reloaded
+        if (ids != noHookListCached) {
             noHookListCached = ids;
             NO_HOOK_CACHE.clear();
         }
@@ -1184,7 +1140,6 @@ public class GrappleClient {
                 block -> ids.contains(BuiltInRegistries.BLOCK.getKey(block).toString()));
     }
 
-    /** The visible spot on a hookable block closest to where the player aimed, or null. */
     private static Vec3 nearestHookable(Level level, LocalPlayer player, Vec3 eye, Vec3 aimed, double range) {
         double radius = Config.GRAPPLE_NO_HOOK_SEARCH_RADIUS.get();
         int reach = (int) Math.ceil(radius);
@@ -1201,7 +1156,7 @@ public class GrappleClient {
 
             for (AABB local : state.getCollisionShape(level, pos).toAabbs()) {
                 AABB box = local.move(pos);
-                // Aim a little inside the block, so the hook doesn't land on the edge of a slime block
+
                 Vec3 inside = new Vec3(
                         insideRange(aimed.x, box.minX, box.maxX),
                         insideRange(aimed.y, box.minY, box.maxY),
@@ -1238,7 +1193,7 @@ public class GrappleClient {
             return false;
         }
         List<?> ids = Config.GRAPPLE_SNAP_BLOCKS.get();
-        if (ids != snapListCached) {   // config reloaded
+        if (ids != snapListCached) {
             snapListCached = ids;
             SNAP_CACHE.clear();
         }
@@ -1405,8 +1360,6 @@ public class GrappleClient {
                 >= SableCompat.toWorld(level, point).distanceToSqr(eye) - 0.04;
     }
 
-    // --------------------------------------------------------------- rendering
-
     private static int parseHexRgb(String hex, int fallback) {
         if (hex == null) {
             return fallback;
@@ -1484,7 +1437,6 @@ public class GrappleClient {
         Matrix4f matrix = poseStack.last().pose();
         RopeStyle style = RopeStyle.current();
 
-        // Every player, not just hooked ones, so released ropes can still reel back in
         for (Player owner : player.level().players()) {
             if (!owner.isAlive() || owner.isRemoved()) {
                 continue;
@@ -1498,7 +1450,7 @@ public class GrappleClient {
             Vec3 from = owner == player
                     ? handPosition(mc, player, camera, cam, partial, rope.end())
                     : ropeHand(owner, partial, rope.end());
-            // extent goes 0 -> 1 when fired and back to 0 when released
+
             Vec3 tip = from.lerp(rope.end(), rope.extent());
             ribbon(consumer, matrix, from, tip, cam, style);
         }
@@ -1530,7 +1482,6 @@ public class GrappleClient {
         PoseStack poseStack = event.getPoseStack();
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
 
-        // No smoothing: the target is already recalculated every frame
         Vec3 dotPoint = preview.isEntity()
                 ? entityAnchor(preview.entity(), entityPartial)
                 : SableCompat.toRender(mc.player.level(), preview.point(), entityPartial);
@@ -1609,7 +1560,6 @@ public class GrappleClient {
                                 float rx, float ry, float rz, float ux, float uy, float uz,
                                 float u0, float u1, float v0, float v1,
                                 int r, int g, int b, int a) {
-        // center is already camera-relative
         float cx = (float) center.x;
         float cy = (float) center.y;
         float cz = (float) center.z;
@@ -1667,7 +1617,6 @@ public class GrappleClient {
         }
     }
 
-    /** Rope look, read from config once per frame instead of once per rope. */
     private record RopeStyle(float halfWidth, int r, int g, int b, int a) {
         static RopeStyle current() {
             boolean loaded = clientConfigLoaded();
@@ -1719,7 +1668,6 @@ public class GrappleClient {
         return ropeHand(player, partial, end);
     }
 
-    /** Where this player's rope ends right now, or null if they are not hooked. */
     public static Vec3 ropeEnd(Player player, float partial) {
         Level level = player.level();
         Entity target;
@@ -1743,7 +1691,6 @@ public class GrappleClient {
                 : SableCompat.toRender(level, point, partial);
     }
 
-    /** Shoulder of the main arm on a third-person player model. */
     public static Vec3 shoulder(Player player, float partial) {
         float yaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot) * Mth.DEG_TO_RAD;
         double side = player.getMainArm() == HumanoidArm.LEFT ? -0.31 : 0.31;
@@ -1757,13 +1704,10 @@ public class GrappleClient {
                 -Mth.sin(yaw) * side + Mth.cos(yaw) * forward);
     }
 
-    /** The end of the arm, which points along the rope. */
     private static Vec3 ropeHand(Player player, float partial, Vec3 end) {
         Vec3 shoulder = shoulder(player, partial);
         return shoulder.add(end.subtract(shoulder).normalize().scale(0.6));
     }
-
-    // ------------------------------------------------------------------ reset
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {

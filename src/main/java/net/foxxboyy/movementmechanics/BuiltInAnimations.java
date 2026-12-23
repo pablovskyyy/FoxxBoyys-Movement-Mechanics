@@ -10,18 +10,11 @@ import org.joml.Vector3f;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-/**
- * The built-in keyframe animations. Each row is one key:
- * {seconds, x angle, y angle, z angle, x move, y move, z move}
- * Angles are in degrees and moves in model pixels away from the rest pose (+y is down, -z is forward).
- * Each part is placed on its own, so editing the body's keys doesn't move the other parts.
- */
 public final class BuiltInAnimations {
-
     public static final class Clip {
         private final float length;
         private final boolean loop;
-        /** Head, body, right arm, left arm, right leg, left leg. Null = the clip leaves it alone. */
+
         private final float[][][] parts;
 
         private Clip(float length, boolean loop, float[][]... parts) {
@@ -34,7 +27,9 @@ public final class BuiltInAnimations {
             return length;
         }
 
-        /** Fills in the part's rotation and move at this time. False if the clip doesn't move it. */
+        private static final Quaternionf NEXT = new Quaternionf();
+        private static final Vector3f NEXT_MOVE = new Vector3f();
+
         public boolean sample(int part, float seconds, Quaternionf rotation, Vector3f move) {
             float[][] keys = parts[part];
             if (keys == null) {
@@ -49,14 +44,14 @@ public final class BuiltInAnimations {
             float[] b = keys[next];
             float span = b[0] - a[0];
             float f = span <= 0 ? 1 : Math.max(0, Math.min(1, (t - a[0]) / span));
-            rotation.set(rotation(a).slerp(rotation(b), f));
-            move.set(a[4], a[5], a[6]).lerp(new Vector3f(b[4], b[5], b[6]), f);
+            rotation(a, rotation).slerp(rotation(b, NEXT), f);
+            move.set(a[4], a[5], a[6]).lerp(NEXT_MOVE.set(b[4], b[5], b[6]), f);
             return true;
         }
 
-        private static Quaternionf rotation(float[] key) {
+        private static Quaternionf rotation(float[] key, Quaternionf out) {
             float toRadians = (float) (Math.PI / 180.0);
-            return new Quaternionf().rotationZYX(key[3] * toRadians, key[2] * toRadians, key[1] * toRadians);
+            return out.rotationZYX(key[3] * toRadians, key[2] * toRadians, key[1] * toRadians);
         }
     }
 
@@ -65,6 +60,7 @@ public final class BuiltInAnimations {
     public static final Clip JUMP = jump();
     public static final Clip FALL = fall();
     public static final Clip CRAWL = crawl();
+    public static final Clip CRAWL_FOURS = crawlFours();
     public static final Clip SLIDE = slide();
     public static final Clip AXE_SWING = axeSwing();
 
@@ -84,13 +80,11 @@ public final class BuiltInAnimations {
         return player.isUsingItem() && player.getUseItem().getUseAnimation() == UseAnim.EAT;
     }
 
-    /** Seconds into the climbing loop. Goes by height, so it stops when you do and reverses going down. */
     public static float climbSeconds(Player player, float age) {
         double y = Mth.lerp((double) (age - player.tickCount), player.yo, player.getY());
         return (float) (y * 0.6);
     }
 
-    /** Seconds into the axe swing, or -1. A swing plays to the end even though vanilla's is shorter. */
     public static float axeSwingTime(Player player, float age) {
         Float start = AXE_STARTS.get(player);
         float time = start == null ? -1 : (age - start) / 20.0F;
@@ -104,9 +98,6 @@ public final class BuiltInAnimations {
         return time;
     }
 
-    // ---------------------------------------------------------------- keyframes
-
-    // Placeholders: simple stand-ins until there are proper animations
     private static Clip climb() {
         return new Clip(1, true,
                 new float[][]{{0, 0, 0, 0, 0, 0, 0}},
@@ -129,7 +120,6 @@ public final class BuiltInAnimations {
                         {1, 0, 0, 0, 0, 0, 0}});
     }
 
-    /** Only the eating arm moves. */
     private static Clip eatRight() {
         return new Clip(0.3F, true,
                 null,
@@ -158,7 +148,7 @@ public final class BuiltInAnimations {
 
     private static Clip walk() {
         return new Clip(0.8533F, true,
-                // head
+
                 new float[][]{
                         {0F, 11.99F, 6.02F, 3.48F, 0.52F, 0.7F, -1.87F},
                         {0.0133F, 11.52F, 5.41F, 3.25F, 0.49F, 0.71F, -1.84F},
@@ -225,7 +215,7 @@ public final class BuiltInAnimations {
                         {0.8267F, 11F, 5.55F, 3.22F, 0.52F, 0.7F, -1.86F},
                         {0.84F, 11.5F, 5.81F, 3.36F, 0.52F, 0.7F, -1.87F},
                         {0.8533F, 11.99F, 6.02F, 3.48F, 0.52F, 0.7F, -1.87F}},
-                // body
+
                 new float[][]{
                         {0F, 9.17F, 6.02F, 3.48F, 0.52F, 0.7F, -1.87F},
                         {0.0133F, 9.04F, 5.32F, 3.18F, 0.49F, 0.71F, -1.84F},
@@ -292,7 +282,7 @@ public final class BuiltInAnimations {
                         {0.8267F, 9.15F, 5.95F, 3.45F, 0.52F, 0.7F, -1.86F},
                         {0.84F, 9.17F, 6F, 3.48F, 0.52F, 0.7F, -1.87F},
                         {0.8533F, 9.17F, 6.02F, 3.48F, 0.52F, 0.7F, -1.87F}},
-                // right arm
+
                 new float[][]{
                         {0F, 51.4F, -3.12F, 7.07F, 0.41F, 0.14F, -1.55F},
                         {0.0133F, 51.08F, -3.8F, 6.8F, 0.38F, 0.18F, -1.59F},
@@ -359,7 +349,7 @@ public final class BuiltInAnimations {
                         {0.8267F, 50.82F, -3.16F, 7.05F, 0.4F, 0.15F, -1.54F},
                         {0.84F, 51.25F, -3.12F, 7.07F, 0.41F, 0.14F, -1.55F},
                         {0.8533F, 51.4F, -3.12F, 7.07F, 0.41F, 0.14F, -1.55F}},
-                // left arm
+
                 new float[][]{
                         {0F, -26.21F, 11.02F, -2.11F, 0.4F, 0.97F, -2.07F},
                         {0.0133F, -26.15F, 10.3F, -2.41F, 0.38F, 0.96F, -1.99F},
@@ -426,7 +416,7 @@ public final class BuiltInAnimations {
                         {0.8267F, -25.7F, 10.89F, -2.11F, 0.4F, 0.97F, -2.06F},
                         {0.84F, -26.08F, 10.99F, -2.11F, 0.4F, 0.97F, -2.07F},
                         {0.8533F, -26.21F, 11.02F, -2.11F, 0.4F, 0.97F, -2.07F}},
-                // right leg
+
                 new float[][]{
                         {0F, -2.35F, -1.56F, 1F, -0.51F, 1.33F, -4.29F},
                         {0.0133F, -2.35F, -2.25F, 0.72F, -0.46F, 1.35F, -4.31F},
@@ -493,7 +483,7 @@ public final class BuiltInAnimations {
                         {0.8267F, 7.58F, -1.63F, 0.82F, -0.5F, 1.39F, -4.31F},
                         {0.84F, 2.62F, -1.57F, 0.92F, -0.51F, 1.36F, -4.3F},
                         {0.8533F, -2.35F, -1.56F, 1F, -0.51F, 1.33F, -4.29F}},
-                // left leg
+
                 new float[][]{
                         {0F, 44.91F, 4.1F, 1.73F, -0.24F, 2.25F, -2.41F},
                         {0.0133F, 46.64F, 3.34F, 1.34F, -0.2F, 2.17F, -2.51F},
@@ -564,7 +554,7 @@ public final class BuiltInAnimations {
 
     private static Clip run() {
         return new Clip(0.6667F, true,
-                // head
+
                 new float[][]{
                         {0F, 1.68F, 0F, 0F, 0F, 0.16F, -1.98F},
                         {0.0333F, 5.66F, 0.09F, -0.53F, -0.11F, 0.06F, -2F},
@@ -576,7 +566,7 @@ public final class BuiltInAnimations {
                         {0.55F, 7.23F, -0.38F, 1.59F, 0.34F, -0.3F, -2.86F},
                         {0.6333F, 3.17F, -0.08F, 0.39F, 0.08F, 0.01F, -2.32F},
                         {0.6667F, 1.68F, 0F, 0F, 0F, 0.16F, -1.98F}},
-                // body
+
                 new float[][]{
                         {0F, 9.49F, 0F, 0F, 0F, 0.16F, -1.98F},
                         {0.0333F, 9.49F, 0.09F, -0.53F, -0.11F, 0.06F, -2F},
@@ -588,7 +578,7 @@ public final class BuiltInAnimations {
                         {0.55F, 13.3F, -0.38F, 1.59F, 0.34F, -0.3F, -2.86F},
                         {0.6333F, 11.02F, -0.08F, 0.39F, 0.08F, 0.01F, -2.32F},
                         {0.6667F, 9.49F, 0F, 0F, 0F, 0.16F, -1.98F}},
-                // right arm
+
                 new float[][]{
                         {0F, -104.57F, 4.71F, -1.22F, -0.24F, 1.1F, -5.48F},
                         {0.0333F, -90.59F, 4.8F, -1.76F, -0.22F, 1.67F, -4.4F},
@@ -601,7 +591,7 @@ public final class BuiltInAnimations {
                         {0.55F, -18.84F, 5.23F, 6.96F, 0.02F, 1F, -3.15F},
                         {0.6333F, -79.63F, 5.89F, 0.82F, -0.17F, 1.12F, -4.89F},
                         {0.6667F, -104.57F, 4.71F, -1.22F, -0.24F, 1.1F, -5.48F}},
-                // left arm
+
                 new float[][]{
                         {0F, 76.54F, 5.07F, 0.75F, 0F, 0.14F, -1.65F},
                         {0.0333F, 65.13F, 5.17F, 0.21F, -0.03F, 0.62F, -0.97F},
@@ -613,7 +603,7 @@ public final class BuiltInAnimations {
                         {0.55F, -0.89F, -1.55F, -0.93F, 0.35F, 0.98F, -3.62F},
                         {0.6333F, 54.74F, 3.76F, -0.58F, 0.1F, 0.33F, -2.31F},
                         {0.6667F, 76.54F, 5.07F, 0.75F, 0F, 0.14F, -1.65F}},
-                // right leg
+
                 new float[][]{
                         {0F, 33.37F, 0F, 0F, 0F, -0.04F, 1.37F},
                         {0.0333F, 52.74F, -0.19F, -1.92F, 0.01F, 1.14F, 0.24F},
@@ -625,7 +615,7 @@ public final class BuiltInAnimations {
                         {0.55F, 31.24F, 1.63F, 2.16F, -0.59F, 0.99F, -2.53F},
                         {0.6333F, 33.96F, 0.73F, 0.59F, -0.22F, 0.47F, 0.04F},
                         {0.6667F, 33.37F, 0F, 0F, 0F, -0.04F, 1.37F}},
-                // left leg
+
                 new float[][]{
                         {0F, 1.25F, 0F, 0F, 0F, -2.55F, -5.65F},
                         {0.0333F, 2.09F, -1.01F, -0.59F, -0.01F, -1.48F, -5.87F},
@@ -641,7 +631,7 @@ public final class BuiltInAnimations {
 
     private static Clip jump() {
         return new Clip(1.3333F, true,
-                // head
+
                 new float[][]{
                         {0F, 16.22F, 0F, 0F, 0F, 0.24F, -2.38F},
                         {0.2167F, 13.05F, 0.85F, 1.15F, 0.15F, 0.31F, -2.72F},
@@ -655,7 +645,7 @@ public final class BuiltInAnimations {
                         {1F, 16.68F, 4.1F, 0.63F, -0.11F, 0.32F, -2.75F},
                         {1.1F, 16.52F, 3.54F, 0.76F, -0.06F, 0.31F, -2.69F},
                         {1.3333F, 16.22F, 0F, 0F, 0F, 0.24F, -2.38F}},
-                // body
+
                 new float[][]{
                         {0F, 11.44F, 0F, 0F, 0F, 0.24F, -2.38F},
                         {0.2167F, 13.1F, -0.6F, 0.61F, 0.15F, 0.31F, -2.72F},
@@ -669,7 +659,7 @@ public final class BuiltInAnimations {
                         {1F, 13.27F, -0.13F, -0.59F, -0.11F, 0.32F, -2.75F},
                         {1.1F, 12.98F, -0.29F, -0.36F, -0.06F, 0.31F, -2.69F},
                         {1.3333F, 11.44F, 0F, 0F, 0F, 0.24F, -2.38F}},
-                // right arm
+
                 new float[][]{
                         {0F, 12.71F, 2.1F, 6.99F, 0.3F, -0.24F, -2.07F},
                         {0.2167F, 15.75F, 2.05F, 34.04F, 0.41F, -0.34F, -2.44F},
@@ -683,7 +673,7 @@ public final class BuiltInAnimations {
                         {1F, 16.17F, -7.1F, 32.41F, 0.22F, -0.31F, -2.45F},
                         {1.1F, 15.84F, -5.76F, 32.7F, 0.27F, -0.34F, -2.41F},
                         {1.3333F, 14.77F, 1.66F, 32.14F, 0.32F, -0.43F, -2.11F}},
-                // left arm
+
                 new float[][]{
                         {0F, 7.47F, -1.99F, -3.2F, -0.41F, -0.1F, -2.06F},
                         {0.2167F, 11.14F, -6.33F, -39.65F, -0.28F, -0.21F, -2.34F},
@@ -697,7 +687,7 @@ public final class BuiltInAnimations {
                         {1F, 17.21F, -2.01F, -41.09F, -0.52F, -0.3F, -2.41F},
                         {1.1F, 16.1F, -2.37F, -41.22F, -0.47F, -0.3F, -2.34F},
                         {1.3333F, 10.36F, -1.69F, -38.81F, -0.42F, -0.33F, -2.09F}},
-                // right leg
+
                 new float[][]{
                         {0F, 21.94F, 0F, 0F, 0F, -1.82F, -4.75F},
                         {0.2167F, 28.36F, -0.6F, 0.61F, 0.07F, -1.94F, -4.98F},
@@ -711,7 +701,7 @@ public final class BuiltInAnimations {
                         {1F, 34.49F, -0.13F, -0.59F, 0F, -1.54F, -5.08F},
                         {1.1F, 32.65F, -0.29F, -0.36F, 0.02F, -1.58F, -5.05F},
                         {1.3333F, 21.94F, 0F, 0F, 0F, -1.82F, -4.75F}},
-                // left leg
+
                 new float[][]{
                         {0F, 19.37F, 0F, 0F, -0.03F, -0.2F, -1.08F},
                         {0.2167F, 21.03F, -0.6F, 0.61F, -0.03F, 0.33F, -0.88F},
@@ -729,7 +719,7 @@ public final class BuiltInAnimations {
 
     private static Clip fall() {
         return new Clip(1.3333F, true,
-                // head
+
                 new float[][]{
                         {0F, 16.22F, 0F, 0F, 0F, 0.24F, -2.38F},
                         {0.2133F, 13.05F, 0.85F, 1.15F, 0.15F, 0.31F, -2.72F},
@@ -743,7 +733,7 @@ public final class BuiltInAnimations {
                         {1F, 16.68F, 4.1F, 0.63F, -0.11F, 0.32F, -2.75F},
                         {1.1067F, 16.52F, 3.54F, 0.76F, -0.06F, 0.31F, -2.69F},
                         {1.3333F, 16.22F, 0F, 0F, 0F, 0.24F, -2.38F}},
-                // body
+
                 new float[][]{
                         {0F, 11.44F, 0F, 0F, 0F, 0.24F, -2.38F},
                         {0.2133F, 13.1F, -0.6F, 0.61F, 0.15F, 0.31F, -2.72F},
@@ -757,7 +747,7 @@ public final class BuiltInAnimations {
                         {1F, 13.27F, -0.13F, -0.59F, -0.11F, 0.32F, -2.75F},
                         {1.1067F, 12.98F, -0.29F, -0.36F, -0.06F, 0.31F, -2.69F},
                         {1.3333F, 11.44F, 0F, 0F, 0F, 0.24F, -2.38F}},
-                // right arm
+
                 new float[][]{
                         {0F, 14.77F, 1.66F, 32.14F, 0.32F, -0.43F, -2.11F},
                         {0.2133F, 15.82F, -5.88F, 31.81F, 0.41F, -0.34F, -2.44F},
@@ -771,7 +761,7 @@ public final class BuiltInAnimations {
                         {1F, 16.17F, -7.1F, 32.41F, 0.22F, -0.31F, -2.45F},
                         {1.1067F, 15.84F, -5.76F, 32.7F, 0.27F, -0.34F, -2.41F},
                         {1.3333F, 14.77F, 1.66F, 32.14F, 0.32F, -0.43F, -2.11F}},
-                // left arm
+
                 new float[][]{
                         {0F, 10.36F, -1.69F, -38.81F, -0.42F, -0.33F, -2.09F},
                         {0.2133F, 11.07F, 0.56F, -38.29F, -0.28F, -0.21F, -2.34F},
@@ -785,7 +775,7 @@ public final class BuiltInAnimations {
                         {1F, 17.21F, -2.01F, -41.09F, -0.52F, -0.3F, -2.41F},
                         {1.1067F, 16.1F, -2.37F, -41.22F, -0.47F, -0.3F, -2.34F},
                         {1.3333F, 10.36F, -1.69F, -38.81F, -0.42F, -0.33F, -2.09F}},
-                // right leg
+
                 new float[][]{
                         {0F, 21.94F, 0F, 0F, 0F, -1.82F, -4.75F},
                         {0.2133F, 28.36F, -0.6F, 0.61F, 0.07F, -1.94F, -4.98F},
@@ -799,7 +789,7 @@ public final class BuiltInAnimations {
                         {1F, 34.49F, -0.13F, -0.59F, 0F, -1.54F, -5.08F},
                         {1.1067F, 32.65F, -0.29F, -0.36F, 0.02F, -1.58F, -5.05F},
                         {1.3333F, 21.94F, 0F, 0F, 0F, -1.82F, -4.75F}},
-                // left leg
+
                 new float[][]{
                         {0F, 19.37F, 0F, 0F, -0.03F, -0.2F, -1.08F},
                         {0.2133F, 21.03F, -0.6F, 0.61F, -0.03F, 0.33F, -0.88F},
@@ -815,44 +805,82 @@ public final class BuiltInAnimations {
                         {1.3333F, 19.37F, 0F, 0F, -0.03F, -0.2F, -1.08F}});
     }
 
+    /** Hands and knees, for gaps too low to crouch in. Opposite hand and leg move together. */
+    private static Clip crawlFours() {
+        return new Clip(1, true,
+                new float[][]{
+                        {0, 0, 0, 0, 0, 16, -6},
+                        {1, 0, 0, 0, 0, 16, -6}},
+                new float[][]{
+                        {0, 90, 3, 0, 0, 16, -6},
+                        {0.25F, 90, 0, 0, 0, 16, -6},
+                        {0.5F, 90, -3, 0, 0, 16, -6},
+                        {0.75F, 90, 0, 0, 0, 16, -6},
+                        {1, 90, 3, 0, 0, 16, -6}},
+                new float[][]{
+                        {0, -48, 0, 0, 0, 15.3F, -4},
+                        {0.25F, -34, 0, 0, 0, 13.7F, -4},
+                        {0.5F, -20, 0, 0, 0, 12.6F, -4},
+                        {0.75F, -36, 0, 0, 0, 12, -4},
+                        {1, -48, 0, 0, 0, 15.3F, -4}},
+                new float[][]{
+                        {0, -20, 0, 0, 0, 12.6F, -4},
+                        {0.25F, -36, 0, 0, 0, 12, -4},
+                        {0.5F, -48, 0, 0, 0, 15.3F, -4},
+                        {0.75F, -34, 0, 0, 0, 13.7F, -4},
+                        {1, -20, 0, 0, 0, 12.6F, -4}},
+                new float[][]{
+                        {0, 62, 0, 0, 0, 6.4F, 6},
+                        {0.25F, 52, 0, 0, 0, 3.2F, 6},
+                        {0.5F, 42, 0, 0, 0, 3.1F, 6},
+                        {0.75F, 52, 0, 0, 0, 4.6F, 6},
+                        {1, 62, 0, 0, 0, 6.4F, 6}},
+                new float[][]{
+                        {0, 42, 0, 0, 0, 3.1F, 6},
+                        {0.25F, 52, 0, 0, 0, 4.6F, 6},
+                        {0.5F, 62, 0, 0, 0, 6.4F, 6},
+                        {0.75F, 52, 0, 0, 0, 3.2F, 6},
+                        {1, 42, 0, 0, 0, 3.1F, 6}});
+    }
+
     private static Clip crawl() {
         return new Clip(1.3333F, true,
-                // head
+
                 new float[][]{
                         {0F, 4.86F, -0.32F, 3.71F, 0F, 24.8F, -9.89F},
                         {0.3333F, 2.81F, 1.44F, 1.97F, -0.43F, 24.81F, -9.88F},
                         {0.6667F, -1.28F, 2.18F, 1.13F, -0.58F, 24.81F, -9.87F},
                         {1F, 1.8F, 2.44F, 3.84F, 0.26F, 24.81F, -9.88F},
                         {1.3333F, 4.86F, -0.32F, 3.71F, 0F, 24.8F, -9.89F}},
-                // body
+
                 new float[][]{
                         {0F, 89.69F, 0F, 0F, 0F, 21.94F, -9.5F},
                         {0.3333F, 89.78F, 1.4F, 1.48F, -0.29F, 21.95F, -9.5F},
                         {0.6667F, 89.72F, 2.26F, 0.34F, -0.47F, 21.94F, -9.49F},
                         {1F, 89.78F, -0.56F, -2.43F, 0.11F, 21.95F, -9.5F},
                         {1.3333F, 89.69F, 0F, 0F, 0F, 21.94F, -9.5F}},
-                // right arm
+
                 new float[][]{
                         {0F, -88.47F, 0F, 0F, 0F, 19.99F, -9.17F},
                         {0.3333F, -84.62F, 1.45F, -0.14F, -0.21F, 19.79F, -6.13F},
                         {0.6667F, -84.99F, 6.08F, 0.67F, -0.26F, 19.83F, -3.96F},
                         {1F, -100.69F, -5.94F, -4.87F, 0.09F, 20.13F, -6.3F},
                         {1.3333F, -88.47F, 0F, 0F, 0F, 19.99F, -9.17F}},
-                // left arm
+
                 new float[][]{
                         {0F, -90.51F, 0F, 0F, 0F, 19.98F, -4.15F},
                         {0.3333F, -100.74F, 4.79F, 3.62F, -0.22F, 20.09F, -6.41F},
                         {0.6667F, -87.74F, 10.5F, 3.75F, -0.68F, 20.01F, -9.84F},
                         {1F, -90.4F, -2.72F, -6F, 0.08F, 19.75F, -6.24F},
                         {1.3333F, -90.51F, 0F, 0F, 0F, 19.98F, -4.15F}},
-                // right leg
+
                 new float[][]{
                         {0F, 89.69F, 0F, 0F, 0F, 10F, 2.49F},
                         {0.3333F, 99.47F, 1.8F, -0.88F, -0.06F, 9.94F, 0.24F},
                         {0.6667F, 88.76F, 12.34F, -4.16F, -1.89F, 9.95F, -2.18F},
                         {1F, 89.75F, -0.54F, 0.54F, 0.02F, 10.07F, 0.18F},
                         {1.3333F, 89.69F, 0F, 0F, 0F, 10F, 2.49F}},
-                // left leg
+
                 new float[][]{
                         {0F, 89.69F, -8.59F, 0.05F, 2.12F, 9.97F, -2.47F},
                         {0.3333F, 89.8F, 1.41F, 2.53F, -0.06F, 10.04F, 0.17F},
@@ -863,32 +891,32 @@ public final class BuiltInAnimations {
 
     private static Clip slide() {
         return new Clip(0.25F, true,
-                // head
+
                 new float[][]{
                         {0F, -10.84F, 0F, 0F, 0F, 12.3F, 8.22F},
                         {0.125F, -9.5F, -0.08F, 0.02F, 0F, 12.39F, 8.32F},
                         {0.25F, -10.84F, 0F, 0F, 0F, 12.3F, 8.22F}},
-                // body
+
                 new float[][]{
                         {0F, -43.59F, 0F, 0F, 0F, 12.3F, 8.22F},
                         {0.125F, -44.27F, 0F, 0F, 0F, 12.39F, 8.32F},
                         {0.25F, -43.59F, 0F, 0F, 0F, 12.3F, 8.22F}},
-                // right arm
+
                 new float[][]{
                         {0F, -72.79F, 13.84F, -13.79F, 0F, 11.74F, 6.84F},
                         {0.125F, -72.98F, 14.24F, -12.03F, 0F, 11.83F, 6.93F},
                         {0.25F, -72.79F, 13.84F, -13.79F, 0F, 11.74F, 6.84F}},
-                // left arm
+
                 new float[][]{
                         {0F, 22.47F, 0.75F, -1.83F, 0F, 12.15F, 7.01F},
                         {0.125F, 23.66F, 1.26F, -3.18F, 0F, 12.23F, 7.09F},
                         {0.25F, 22.47F, 0.75F, -1.83F, 0F, 12.15F, 7.01F}},
-                // right leg
+
                 new float[][]{
                         {0F, -53.91F, 0F, 0F, -0.04F, 3.72F, -0.38F},
                         {0.125F, -52.87F, 0F, 0F, -0.04F, 3.46F, -0.17F},
                         {0.25F, -53.91F, 0F, 0F, -0.06F, 3.72F, -0.38F}},
-                // left leg
+
                 new float[][]{
                         {0F, -88.48F, 0F, 0F, 0.04F, 8.99F, -0.05F},
                         {0.125F, -89.19F, -0.68F, 3.46F, 0F, 8.99F, -0.35F},
@@ -897,11 +925,11 @@ public final class BuiltInAnimations {
 
     private static Clip axeSwing() {
         return new Clip(0.8F, false,
-                // head: not moved
+
                 null,
-                // body: not moved
+
                 null,
-                // right arm
+
                 new float[][]{
                         {0F, -1.23F, 0F, 0F, 0F, 0F, 0F},
                         {0.4F, -107.1F, -13.76F, 7.54F, 3.12F, -1.02F, -1.25F},
@@ -935,7 +963,7 @@ public final class BuiltInAnimations {
                         {0.7733F, -46.36F, -12.94F, -7.87F, 3.73F, 2.58F, -1.2F},
                         {0.7867F, -48.73F, -13.28F, -7.33F, 3.71F, 2.43F, -1.2F},
                         {0.8F, -49.62F, -13.39F, -7.12F, 3.7F, 2.38F, -1.2F}},
-                // left arm
+
                 new float[][]{
                         {0F, -0.95F, 0F, 0F, 0F, 0F, 0F},
                         {0.4F, -109.82F, 23.55F, -2.22F, -2.58F, -0.38F, -1.88F},
@@ -969,9 +997,9 @@ public final class BuiltInAnimations {
                         {0.7733F, -44.42F, 19.08F, 11.01F, -2.31F, 2.33F, -1.07F},
                         {0.7867F, -46.92F, 19.51F, 10.66F, -2.32F, 2.22F, -1.1F},
                         {0.8F, -47.86F, 19.66F, 10.5F, -2.33F, 2.18F, -1.11F}},
-                // right leg: not moved
+
                 null,
-                // left leg: not moved
+
                 null);
     }
 }

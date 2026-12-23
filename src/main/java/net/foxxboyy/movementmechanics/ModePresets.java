@@ -3,65 +3,57 @@ package net.foxxboyy.movementmechanics;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Default values for each mode where they differ from Karlson. These only fill in a new config file:
- * after that, edit the mode's section in the config.
- */
 final class ModePresets {
-
     private static final Map<MovementMode, Map<String, Object>> VALUES = new HashMap<>();
 
     private static void put(MovementMode mode, String name, Object value) {
         VALUES.computeIfAbsent(mode, key -> new HashMap<>()).put(name, value);
     }
 
-    private static final Map<TF2Class, Map<String, Object>> CLASS_VALUES = new HashMap<>();
+    private static final Map<PlayerClasses.TF2Class, Map<String, Object>> CLASS_VALUES = new HashMap<>();
 
-    private static void put(TF2Class tfClass, String name, Object value) {
+    private static void put(PlayerClasses.TF2Class tfClass, String name, Object value) {
         CLASS_VALUES.computeIfAbsent(tfClass, key -> new HashMap<>()).put(name, value);
     }
 
-    /** A class starts from the Team Fortress values, with its own differences on top. */
     @SuppressWarnings("unchecked")
-    static <T> T get(TF2Class tfClass, String name, T fallback) {
+    static <T> T get(PlayerClasses.TF2Class tfClass, String name, T fallback) {
         return (T) CLASS_VALUES.getOrDefault(tfClass, Map.of())
                 .getOrDefault(name, get(MovementMode.TEAM_FORTRESS, name, fallback));
     }
 
     static {
-        // Team Fortress 2 classes
-        put(TF2Class.SCOUT, "doubleJumpEnabled", true);
-        put(TF2Class.SCOUT, "airSteer", 0.1);
-        put(TF2Class.SOLDIER, "doubleJumpEnabled", false);
-        put(TF2Class.SOLDIER, "parachuteEnabled", true);
-        put(TF2Class.SOLDIER, "airSteer", 0.12);
-        put(TF2Class.PYRO, "doubleJumpEnabled", false);
-        put(TF2Class.PYRO, "airSteer", 0.1);
-        put(TF2Class.DEMOMAN, "doubleJumpEnabled", false);
-        put(TF2Class.DEMOMAN, "parachuteEnabled", true);
-        put(TF2Class.DEMOMAN, "airSteer", 0.12);
-        put(TF2Class.HEAVY, "doubleJumpEnabled", false);
-        put(TF2Class.HEAVY, "bunnyHop", false);
-        put(TF2Class.HEAVY, "strafeGainEnabled", false);
-        put(TF2Class.HEAVY, "airSteer", 0.04);
-        put(TF2Class.HEAVY, "normalJumpHeight", 1.1);
-        put(TF2Class.ENGINEER, "doubleJumpEnabled", false);
-        put(TF2Class.MEDIC, "doubleJumpEnabled", false);
-        put(TF2Class.SNIPER, "doubleJumpEnabled", false);
-        put(TF2Class.SNIPER, "proneEnabled", true);
-        put(TF2Class.SPY, "doubleJumpEnabled", false);
-        put(TF2Class.SPY, "mantleEnabled", true);
-        put(TF2Class.SCOUT, "hammerSpeed", 400);
-        put(TF2Class.SOLDIER, "hammerSpeed", 240);
-        put(TF2Class.PYRO, "hammerSpeed", 300);
-        put(TF2Class.DEMOMAN, "hammerSpeed", 280);
-        put(TF2Class.HEAVY, "hammerSpeed", 230);
-        put(TF2Class.ENGINEER, "hammerSpeed", 300);
-        put(TF2Class.MEDIC, "hammerSpeed", 320);
-        put(TF2Class.SNIPER, "hammerSpeed", 300);
-        put(TF2Class.SPY, "hammerSpeed", 320);
+        put(PlayerClasses.TF2Class.SCOUT, "doubleJumpEnabled", true);
+        put(PlayerClasses.TF2Class.SCOUT, "airSteer", 0.1);
+        put(PlayerClasses.TF2Class.SOLDIER, "doubleJumpEnabled", false);
+        put(PlayerClasses.TF2Class.SOLDIER, "parachuteEnabled", true);
+        put(PlayerClasses.TF2Class.SOLDIER, "airSteer", 0.12);
+        put(PlayerClasses.TF2Class.PYRO, "doubleJumpEnabled", false);
+        put(PlayerClasses.TF2Class.PYRO, "airSteer", 0.1);
+        put(PlayerClasses.TF2Class.DEMOMAN, "doubleJumpEnabled", false);
+        put(PlayerClasses.TF2Class.DEMOMAN, "parachuteEnabled", true);
+        put(PlayerClasses.TF2Class.DEMOMAN, "airSteer", 0.12);
+        put(PlayerClasses.TF2Class.HEAVY, "doubleJumpEnabled", false);
+        put(PlayerClasses.TF2Class.HEAVY, "bunnyHop", false);
+        put(PlayerClasses.TF2Class.HEAVY, "strafeGainEnabled", false);
+        put(PlayerClasses.TF2Class.HEAVY, "airSteer", 0.04);
+        put(PlayerClasses.TF2Class.HEAVY, "normalJumpHeight", 1.1);
+        put(PlayerClasses.TF2Class.ENGINEER, "doubleJumpEnabled", false);
+        put(PlayerClasses.TF2Class.MEDIC, "doubleJumpEnabled", false);
+        put(PlayerClasses.TF2Class.SNIPER, "doubleJumpEnabled", false);
+        put(PlayerClasses.TF2Class.SNIPER, "proneEnabled", true);
+        put(PlayerClasses.TF2Class.SPY, "doubleJumpEnabled", false);
+        put(PlayerClasses.TF2Class.SPY, "mantleEnabled", true);
+        put(PlayerClasses.TF2Class.SCOUT, "hammerSpeed", 400);
+        put(PlayerClasses.TF2Class.SOLDIER, "hammerSpeed", 240);
+        put(PlayerClasses.TF2Class.PYRO, "hammerSpeed", 300);
+        put(PlayerClasses.TF2Class.DEMOMAN, "hammerSpeed", 280);
+        put(PlayerClasses.TF2Class.HEAVY, "hammerSpeed", 230);
+        put(PlayerClasses.TF2Class.ENGINEER, "hammerSpeed", 300);
+        put(PlayerClasses.TF2Class.MEDIC, "hammerSpeed", 320);
+        put(PlayerClasses.TF2Class.SNIPER, "hammerSpeed", 300);
+        put(PlayerClasses.TF2Class.SPY, "hammerSpeed", 320);
 
-        // Server config (movement)
         put(MovementMode.REALISTIC, "autoSprint", false);
         put(MovementMode.REALISTIC, "slideJumpEnabled", false);
         put(MovementMode.REALISTIC, "slideTackleEnabled", false);
@@ -152,7 +144,6 @@ final class ModePresets {
         put(MovementMode.COUNTER_STRIKE, "airSteer", 0.04);
         put(MovementMode.COUNTER_STRIKE, "normalJumpHeight", 1.4);
 
-        // Client config (camera)
         put(MovementMode.REALISTIC, "fovSpeedBoost", 0.0);
         put(MovementMode.REALISTIC, "cameraFallLag", 0.0);
         put(MovementMode.REALISTIC, "cameraLandDip", 0.45);

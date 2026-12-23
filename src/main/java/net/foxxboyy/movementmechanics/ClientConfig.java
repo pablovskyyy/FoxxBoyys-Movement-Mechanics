@@ -6,16 +6,11 @@ import java.util.function.Consumer;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
 
-/**
- * CLIENT config: register it with ModConfig.Type.CLIENT in the main mod class.
- * Each player keeps their own visual and camera preferences locally.
- */
 public class ClientConfig {
-
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
     public static final class DoubleSetting {
-        private final ModConfigSpec.DoubleValue[] values; // one per mode, or a single shared one
+        private final ModConfigSpec.DoubleValue[] values;
 
         private DoubleSetting(ModConfigSpec.DoubleValue... values) {
             this.values = values;
@@ -39,7 +34,7 @@ public class ClientConfig {
     }
 
     public static final class BoolSetting {
-        private final ModConfigSpec.BooleanValue[] values; // one per mode, or a single shared one
+        private final ModConfigSpec.BooleanValue[] values;
 
         private BoolSetting(ModConfigSpec.BooleanValue... values) {
             this.values = values;
@@ -94,7 +89,6 @@ public class ClientConfig {
         return new BoolSetting(values);
     }
 
-    // Camera
     public static final DoubleSetting FOV_SPEED_BOOST;
     public static final DoubleSetting FOV_BOOST_START_SPEED;
     public static final DoubleSetting CAMERA_FALL_LAG;
@@ -110,21 +104,18 @@ public class ClientConfig {
     public static final DoubleSetting EXPLOSION_SHAKE_STRENGTH;
     public static final DoubleSetting EXPLOSION_SHAKE_RANGE;
 
-    // Rope
     public static final DoubleSetting ROPE_HALF_WIDTH;
     public static final StringSetting ROPE_COLOR;
     public static final IntSetting ROPE_ALPHA;
     public static final BoolSetting ROPE_TURNS_VIEW;
     public static final DoubleSetting ROPE_VIEW_PITCH;
 
-    // Aim dot
     public static final BoolSetting DOT_ENABLED;
     public static final DoubleSetting DOT_SIZE;
     public static final IntSetting DOT_SIDES;
     public static final StringSetting DOT_COLOR;
     public static final IntSetting DOT_ALPHA;
 
-    // Mob indicator
     public static final BoolSetting MOB_INDICATOR_ENABLED;
     public static final DoubleSetting MOB_INDICATOR_MIN_SIZE;
     public static final DoubleSetting MOB_INDICATOR_WIDTH_SCALE;
@@ -140,14 +131,12 @@ public class ClientConfig {
     public static final StringSetting MOB_INDICATOR_SLICE_COLOR;
     public static final IntSetting MOB_INDICATOR_SLICE_ALPHA;
 
-    // Effects
     public static final BoolSetting SLIDE_PARTICLES_ENABLED;
 
     public static final BoolSetting PRESET_KEYBINDS;
     public static final ModConfigSpec SPEC;
 
     static {
-
         FOV_SPEED_BOOST = cameraDbl("fovSpeedBoost",
                 "Extra field of view (degrees) at top speed. 0 = off",
                 0.0, 60.0, 20.0);

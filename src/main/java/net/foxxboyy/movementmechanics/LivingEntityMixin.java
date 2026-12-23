@@ -8,7 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Your slide uses the swimming pose; this stops it from drawing the flat swim animation. */
 @Mixin(LivingEntity.class)
 public class LivingEntityMixin {
     @Inject(method = "getSwimAmount", at = @At("HEAD"), cancellable = true)

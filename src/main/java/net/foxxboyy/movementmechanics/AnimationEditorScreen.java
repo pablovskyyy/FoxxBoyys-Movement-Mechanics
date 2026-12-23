@@ -1,9 +1,18 @@
 package net.foxxboyy.movementmechanics;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.List;
+
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+
+import org.lwjgl.glfw.GLFW;
+
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -12,7 +21,9 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.geom.ModelPart;
@@ -25,18 +36,13 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.loading.FMLPaths;
-import org.lwjgl.glfw.GLFW;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayDeque;
-import java.util.List;
-
-/** Main menu keyframe editor for .fbani animations. Needs no world: it draws its own player model. */
 public class AnimationEditorScreen extends Screen {
-
     private static final String[] PART_NAMES = {"Head", "Body", "Right arm", "Left arm", "Right leg", "Left leg", "Tool"};
     private static final String[] CHANNEL_NAMES = {"X", "Y", "Z", "Right", "Up", "Forward"};
     private static final int UNDO_LIMIT = 100;
@@ -44,7 +50,6 @@ public class AnimationEditorScreen extends Screen {
 
     private final Screen parent;
 
-    // The document. Kept in fields, so resizing the window (which re-runs init) loses nothing.
     private FbaniAnimation animation = blank();
     private final ArrayDeque<FbaniAnimation> undo = new ArrayDeque<>();
     private String name = "animation";
@@ -59,30 +64,30 @@ public class AnimationEditorScreen extends Screen {
     private int selected = 2;
     private float[] clipboard;
     private boolean editPending;
-    private float yaw = 25.0F, pitch = -10.0F, zoom = 1.0F;
+    private float yaw = 25.0F, pitch = 10.0F, zoom = 1.0F;
     private int drag = DRAG_NONE;
     private int dragTick;
     private String status = "";
     private long statusSince;
-    private int statusHold; // ms at full strength
+    private int statusHold;
     private static final int STATUS_FADE = 800;
     private boolean mirror;
     private static final int TEST_OFF = 0, TEST_WALK = 1, TEST_RUN = 2;
-    /** The game draws players a little smaller than their model, so the floor allows for that. */
+
     private static final float PIXELS_PER_BLOCK = 16.0F / 0.9375F;
     private int walkTest = TEST_OFF;
     private long testStart;
     private float yawBeforeTest, pitchBeforeTest;
     private Button testButton;
 
-    // The view panel: a reference block or wall, and which way to pretend to move. Not saved
     private static final String[] PROPS = {"none", "block", "wall"};
     private static final String[] SIDES = {"front", "right", "back", "left"};
     private static final String[] MOVES = {"still", "forward", "back", "left", "right"};
     private boolean viewPanel;
+    private boolean floor = true;
     private int prop;
     private int propSide;
-    private int propGap = 6; // pixels from the middle of the player to the near face
+    private int propGap = 6;
     private int moving;
     private static final String[] TOOLS = {"nothing", "sword", "pickaxe", "axe", "shovel", "hoe", "katana"};
     private int tool;
@@ -105,7 +110,6 @@ public class AnimationEditorScreen extends Screen {
         this.parent = parent;
     }
 
-    /** "fbanim saves" in the folder this game runs from, whichever launcher started it. */
     public static Path saveFolder() {
         return FMLPaths.GAMEDIR.get().resolve("fbanim saves");
     }
@@ -115,8 +119,6 @@ public class AnimationEditorScreen extends Screen {
         animation.keyAt(0);
         return animation;
     }
-
-    // ---------------------------------------------------------------- layout
 
     @Override
     protected void init() {
@@ -161,6 +163,10 @@ public class AnimationEditorScreen extends Screen {
             button(width - 104, 74, 49, 16, "Closer", () -> propGap = Math.max(0, propGap - 1));
             button(width - 53, 74, 49, 16, "Farther", () -> propGap = Math.min(32, propGap + 1));
             cycle(108, "Move: ", MOVES, () -> moving, v -> moving = v);
+            addRenderableWidget(Button.builder(Component.literal(floorLabel()), b -> {
+                floor = !floor;
+                b.setMessage(Component.literal(floorLabel()));
+            }).bounds(width - 104, 126, 100, 16).build());
         } else {
         for (int c = 0; c < FbaniAnimation.CHANNELS; c++) {
             int y = c < 3 ? 38 + c * 16 : 98 + (c - 3) * 16;
@@ -206,13 +212,11 @@ public class AnimationEditorScreen extends Screen {
         return right - w - 2;
     }
 
-    // The player's own skin may still be downloading when the editor opens
     @Override
     public void tick() {
         loadModel();
     }
 
-    /** Builds the model again only when the skin has changed. */
     private void loadModel() {
         Minecraft mc = Minecraft.getInstance();
         PlayerSkin playerSkin = mc.getSkinManager().getInsecureSkin(mc.getGameProfile());
@@ -223,20 +227,17 @@ public class AnimationEditorScreen extends Screen {
         boolean slim = playerSkin.model() == PlayerSkin.Model.SLIM;
         model = new PlayerModel<>(mc.getEntityModels()
                 .bakeLayer(slim ? ModelLayers.PLAYER_SLIM : ModelLayers.PLAYER), slim);
-        model.young = false; // otherwise it draws with a baby's big head
+        model.young = false;
         skin = RenderType.entityTranslucent(playerSkin.texture());
-        // Same order as FbaniAnimation.PARTS
+
         parts = new ModelPart[]{model.head, model.body, model.rightArm, model.leftArm,
                 model.rightLeg, model.leftLeg};
     }
-
-    // ---------------------------------------------------------------- editing
 
     private int currentTick() {
         return Math.round(time);
     }
 
-    /** Call before a change. The undo copy is only taken if something then really changes. */
     private void beginEdit() {
         editPending = true;
         setPlaying(false);
@@ -273,7 +274,6 @@ public class AnimationEditorScreen extends Screen {
         mirror = !mirror;
     }
 
-    /** In mirror mode, makes the opposite limb a reflection of the selected one on this tick. */
     private void mirrorSelected() {
         int other = FbaniAnimation.partner(selected);
         if (!mirror || other < 0) {
@@ -290,25 +290,20 @@ public class AnimationEditorScreen extends Screen {
         }
     }
 
-    /**
-     * Turns the selected part about one of the model's own fixed axes. The file keeps three angles
-     * that are applied one after another, on top of the body's, so changing just one of them would
-     * turn the part about a tilted axis. All three are worked out again instead.
-     */
     private void turn(int axis, float degrees) {
         if (degrees == 0.0F) {
             return;
         }
         animation.sample(time, pose);
         int base = selected * FbaniAnimation.CHANNELS;
-        int body = FbaniAnimation.CHANNELS; // the second part
+        int body = FbaniAnimation.CHANNELS;
         float rad = (float) (Math.PI / 180.0);
         org.joml.Quaternionf parent = new org.joml.Quaternionf();
         if (base != body) {
             parent.rotationZYX(pose[body + 2] * rad, pose[body + 1] * rad, pose[body] * rad);
         }
         if (selected == FbaniAnimation.TOOL) {
-            int arm = 2 * FbaniAnimation.CHANNELS; // the tool turns inside the right arm
+            int arm = 2 * FbaniAnimation.CHANNELS;
             parent.mul(new org.joml.Quaternionf().rotationZYX(
                     pose[arm + 2] * rad, pose[arm + 1] * rad, pose[arm] * rad));
         }
@@ -319,7 +314,7 @@ public class AnimationEditorScreen extends Screen {
                 .mul(new org.joml.Quaternionf().rotationZYX(
                         pose[base + 2] * rad, pose[base + 1] * rad, pose[base] * rad));
         org.joml.Vector3f found = net.foxxboyy.movementmechanics.Angles.zyx(turned, new org.joml.Vector3f()).div(rad);
-        // Two sets of angles give the same rotation: keep the nearer, so keys blend the short way
+
         float[] a = {found.x, found.y, found.z};
         float[] b = {found.x + 180.0F, 180.0F - found.y, found.z + 180.0F};
         float toA = 0.0F;
@@ -358,7 +353,7 @@ public class AnimationEditorScreen extends Screen {
         for (int c = 0; c < FbaniAnimation.CHANNELS; c++) {
             setValue(c, 0.0F);
         }
-        mirrorSelected(); // the other side may need it even if this one was already at rest
+        mirrorSelected();
     }
 
     private void copyPose() {
@@ -388,10 +383,10 @@ public class AnimationEditorScreen extends Screen {
     private void select(int part) {
         selected = part;
         for (int i = 0; i < partButtons.length; i++) {
-            partButtons[i].active = i != part; // the greyed one is the one being edited
+            partButtons[i].active = i != part;
         }
         if (part == FbaniAnimation.TOOL && tool == 0) {
-            holdTool(1); // so there is something to see
+            holdTool(1);
         }
     }
 
@@ -421,7 +416,6 @@ public class AnimationEditorScreen extends Screen {
             time = Math.round(time);
         }
         if (!value && walkTest != TEST_OFF) {
-            // Anything that pauses, such as editing or scrubbing, also ends the walk test
             walkTest = TEST_OFF;
             yaw = yawBeforeTest;
             pitch = pitchBeforeTest;
@@ -438,7 +432,6 @@ public class AnimationEditorScreen extends Screen {
         return walkTest == TEST_WALK ? "Walking" : walkTest == TEST_RUN ? "Running" : "Walk test";
     }
 
-    /** Off, walking, running, off. */
     private void cycleWalkTest() {
         if (walkTest == TEST_RUN) {
             setPlaying(false);
@@ -451,8 +444,8 @@ public class AnimationEditorScreen extends Screen {
         if (walkTest == TEST_OFF) {
             yawBeforeTest = yaw;
             pitchBeforeTest = pitch;
-            yaw = 90.0F; // from the side, where the feet are easiest to judge
-            pitch = -10.0F;
+            yaw = 90.0F;
+            pitch = 10.0F;
             setPlaying(true);
         }
         walkTest++;
@@ -460,7 +453,6 @@ public class AnimationEditorScreen extends Screen {
         testButton.setMessage(Component.literal(testLabel()));
     }
 
-    /** Steps of 0.05, or 0.01 with shift held. Saved with the animation, so it applies in game. */
     private void changeSpeed(int direction) {
         int hundredths = Math.round(animation.speed * 100.0F) + direction * (hasShiftDown() ? 1 : 5);
         float speed = Math.max(FbaniAnimation.MIN_SPEED, Math.min(FbaniAnimation.MAX_SPEED, hundredths / 100.0F));
@@ -468,21 +460,19 @@ public class AnimationEditorScreen extends Screen {
             return;
         }
         if (walkTest == TEST_OFF) {
-            setPlaying(false); // during a walk test keep going, to compare
+            setPlaying(false);
         }
         editPending = true;
         changing();
         animation.speed = speed;
     }
 
-    /** How much the selected part sways, in steps of 5%. */
     private class SwaySlider extends net.minecraft.client.gui.components.AbstractSliderButton {
         SwaySlider(int x, int y, int w, int h) {
             super(x, y, w, h, Component.empty(), 0.0);
             sync();
         }
 
-        /** Follows the selected part, undo and opening another file. */
         void sync() {
             active = selected != FbaniAnimation.TOOL;
             value = animation.sway[selected] / FbaniAnimation.MAX_SWAY;
@@ -491,7 +481,7 @@ public class AnimationEditorScreen extends Screen {
 
         @Override
         public void onClick(double mouseX, double mouseY) {
-            beginEdit(); // one undo step for the whole drag
+            beginEdit();
             super.onClick(mouseX, mouseY);
         }
 
@@ -527,10 +517,10 @@ public class AnimationEditorScreen extends Screen {
         long now = Util.getMillis();
         if (walkTest != TEST_OFF) {
             int last = animation.lastTick();
-            time = last == 0 ? 0.0F : (now - testStart) / 50.0F * animation.speed % last; // as in game
+            time = last == 0 ? 0.0F : (now - testStart) / 50.0F * animation.speed % last;
             return;
         }
-        time += (now - lastFrame) / 50.0F * animation.speed; // 50 ms a tick, at any frame rate
+        time += (now - lastFrame) / 50.0F * animation.speed;
         lastFrame = now;
         int end = animation.lastTick();
         if (end == 0) {
@@ -546,15 +536,12 @@ public class AnimationEditorScreen extends Screen {
         }
     }
 
-    // ---------------------------------------------------------------- status
-
     private void showStatus(String text) {
         status = text;
         statusSince = Util.getMillis();
         statusHold = 1500;
     }
 
-    /** Stays longer, so there is time to read it. */
     private void showError(String text) {
         showStatus(text);
         statusHold = 5000;
@@ -563,13 +550,11 @@ public class AnimationEditorScreen extends Screen {
     private void drawStatus(GuiGraphics graphics) {
         long left = statusHold + STATUS_FADE - (Util.getMillis() - statusSince);
         int alpha = (int) (255 * Math.min(left, STATUS_FADE) / STATUS_FADE);
-        // Below 4 the font treats the colour as fully solid
+
         if (!status.isEmpty() && alpha >= 4) {
             graphics.drawString(font, status, 86, 29, alpha << 24 | 0xFFFF55);
         }
     }
-
-    // ---------------------------------------------------------------- files
 
     private void newDocument() {
         animation = blank();
@@ -659,8 +644,6 @@ public class AnimationEditorScreen extends Screen {
         confirmDiscard(() -> minecraft.setScreen(parent));
     }
 
-    // ---------------------------------------------------------------- drawing
-
     private int viewRight() {
         return width - 108;
     }
@@ -691,11 +674,11 @@ public class AnimationEditorScreen extends Screen {
         graphics.drawString(font, viewPanel ? "Preview sway" : "Move (pixels)", width - 104, viewPanel ? 96 : 88,
                 0xFFFFFF);
         drawModel(graphics);
-        drawTimeline(graphics);
+        graphics.drawManaged(() -> drawTimeline(graphics));
 
         PoseStack stack = graphics.pose();
         stack.pushPose();
-        stack.translate(0.0F, 0.0F, 2500.0F); // in front of the model
+        stack.translate(0.0F, 0.0F, 2500.0F);
         drawStatus(graphics);
         String info = "Tick " + FbaniAnimation.number(Math.round(time)) + " / " + length
                 + (dirty ? "  (unsaved)" : "");
@@ -714,16 +697,13 @@ public class AnimationEditorScreen extends Screen {
         graphics.enableScissor(left, top, right, bottom);
         PoseStack stack = graphics.pose();
         stack.pushPose();
-        stack.translate((left + right) / 2.0F, (top + bottom) / 2.0F, 1000.0F); // deep enough that a wall stays in front of the panel
+        stack.translate((left + right) / 2.0F, (top + bottom) / 2.0F, 1000.0F);
         float scale = (bottom - top) / 3.0F * zoom;
-        // Model space is y down and faces -z; flipping z turns its front to the viewer
+
         stack.scale(scale, scale, -scale);
         stack.mulPose(Axis.XP.rotationDegrees(pitch));
         stack.mulPose(Axis.YP.rotationDegrees(yaw));
-        stack.translate(0.0F, -0.5F, 0.0F); // turn about the middle of the body
-        if (walkTest != TEST_OFF) {
-            drawFloor(graphics);
-        }
+        stack.translate(0.0F, -0.5F, 0.0F);
         Lighting.setupForEntityInInventory();
         VertexConsumer buffer = graphics.bufferSource().getBuffer(skin);
         model.renderToBuffer(stack, buffer, 0xF000F0, OverlayTexture.NO_OVERLAY);
@@ -731,8 +711,12 @@ public class AnimationEditorScreen extends Screen {
             drawTool(graphics);
         }
         graphics.flush();
+
+        if (floor && pitch >= 0.0F) {
+            drawFloor(graphics);
+        }
         if (prop != 0) {
-            drawProp(graphics); // after the player, so a see-through wall shows them behind it
+            drawProp(graphics);
         }
         stack.popPose();
         Lighting.setupFor3DItems();
@@ -751,7 +735,7 @@ public class AnimationEditorScreen extends Screen {
             case 3 -> new ItemStack(Items.IRON_AXE);
             case 4 -> new ItemStack(Items.IRON_SHOVEL);
             case 5 -> new ItemStack(Items.IRON_HOE);
-            case 6 -> new ItemStack(GrappleItem.HOOK);
+            case 6 -> new ItemStack(ModItems.HOOK);
             default -> ItemStack.EMPTY;
         };
         if (toolButton != null) {
@@ -759,7 +743,6 @@ public class AnimationEditorScreen extends Screen {
         }
     }
 
-    /** In the right hand, placed the way the game places held items. */
     private void drawTool(GuiGraphics graphics) {
         PoseStack stack = graphics.pose();
         stack.pushPose();
@@ -773,33 +756,45 @@ public class AnimationEditorScreen extends Screen {
         stack.popPose();
     }
 
-    /** A striped floor under the feet, sliding back at the speed the player would be moving. */
-    private void drawFloor(GuiGraphics graphics) {
-        float speed = walkTest == TEST_RUN ? FbaniPlayback.RUN_SPEED : FbaniPlayback.WALK_SPEED;
-        float moved = (Util.getMillis() - testStart) / 50.0F * speed * PIXELS_PER_BLOCK % 16.0F;
-        PoseStack stack = graphics.pose();
-        // Drawn facing up and facing down, so it shows from both
-        for (int side = 1; side >= -1; side -= 2) {
-            stack.pushPose();
-            stack.translate(0.0F, 1.5F, 0.0F); // the soles of the feet
-            stack.mulPose(Axis.XP.rotationDegrees(90.0F * side));
-            stack.scale(1.0F / 16.0F, 1.0F / 16.0F, 1.0F / 16.0F);
-            stack.translate(0.0F, moved * side, 0.0F);
-            for (int i = -6; i < 5; i++) {
-                int from = i * 8 * side;
-                int to = (i + 1) * 8 * side;
-                graphics.fill(-10, Math.min(from, to), 10, Math.max(from, to),
-                        (i & 1) == 0 ? 0xFF4A7A3A : 0xFF6FA354);
-            }
-            stack.popPose();
-        }
+    private String floorLabel() {
+        return floor ? "Floor: on" : "Floor: off";
     }
 
-    /** A block, or a wall three blocks wide and high, standing on the floor beside the player. */
+    private void drawFloor(GuiGraphics graphics) {
+        float block = PIXELS_PER_BLOCK / 16.0F;
+        float tile = block / 2.0F;
+        float moved = 0.0F;
+        if (walkTest != TEST_OFF) {
+            float speed = walkTest == TEST_RUN ? FbaniPlayback.RUN_SPEED : FbaniPlayback.WALK_SPEED;
+            moved = (Util.getMillis() - testStart) / 50.0F * speed * block % block;
+        }
+        float edge = 4.5F * tile;
+        float y = 1.5F;
+        VertexConsumer buffer = graphics.bufferSource().getBuffer(RenderType.debugQuads());
+        org.joml.Matrix4f matrix = graphics.pose().last().pose();
+        for (int across = -4; across <= 4; across++) {
+            float x0 = (across - 0.5F) * tile;
+            float x1 = x0 + tile;
+            for (int along = -6; along <= 4; along++) {
+                float z0 = Math.max(-edge, (along - 0.5F) * tile + moved);
+                float z1 = Math.min(edge, (along + 0.5F) * tile + moved);
+                if (z0 >= z1) {
+                    continue;
+                }
+                int color = ((across + along) & 1) == 0 ? 0xFF4A7A3A : 0xFF6FA354;
+                buffer.addVertex(matrix, x0, y, z0).setColor(color);
+                buffer.addVertex(matrix, x0, y, z1).setColor(color);
+                buffer.addVertex(matrix, x1, y, z1).setColor(color);
+                buffer.addVertex(matrix, x1, y, z0).setColor(color);
+            }
+        }
+        graphics.flush();
+    }
+
     private void drawProp(GuiGraphics graphics) {
-        float size = PIXELS_PER_BLOCK / 16.0F; // one block, in model units
+        float size = PIXELS_PER_BLOCK / 16.0F;
         float out = propGap / 16.0F + size / 2.0F;
-        // Model space faces -z, and the player's right is -x
+
         int dx = propSide == 1 ? -1 : propSide == 3 ? 1 : 0;
         int dz = propSide == 0 ? -1 : propSide == 2 ? 1 : 0;
         int blocks = prop == 2 ? 3 : 1;
@@ -810,7 +805,7 @@ public class AnimationEditorScreen extends Screen {
             float x = dx * out + Math.abs(dz) * shift - size / 2.0F;
             float z = dz * out + Math.abs(dx) * shift - size / 2.0F;
             for (int up = 0; up < blocks; up++) {
-                float bottom = 1.5F - up * size; // y points down, and the soles are at 1.5
+                float bottom = 1.5F - up * size;
                 cube(graphics, buffer, x, bottom - size, z, size, (across + up) % 2 == 0 ? 0 : 20, alpha);
             }
         }
@@ -819,7 +814,6 @@ public class AnimationEditorScreen extends Screen {
 
     private void cube(GuiGraphics graphics, VertexConsumer buffer, float x, float y, float z,
                       float size, int tint, int alpha) {
-        // Corner bits: 1 = x, 2 = y, 4 = z. Each face is shaded differently so the edges show
         int[][] faces = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}};
         int[] shades = {150, 150, 120, 120, 185, 90};
         for (int f = 0; f < faces.length; f++) {
@@ -833,7 +827,6 @@ public class AnimationEditorScreen extends Screen {
     }
 
     private void applyPose() {
-        // The walk test always moves forward, at the speed its floor shows
         float forward = walkTest == TEST_WALK ? FbaniPlayback.WALK_SPEED / FbaniPlayback.RUN_SPEED
                 : walkTest == TEST_RUN || moving == 1 ? 1.0F : moving == 2 ? -1.0F : 0.0F;
         float right = walkTest != TEST_OFF ? 0.0F : moving == 3 ? -1.0F : moving == 4 ? 1.0F : 0.0F;
@@ -848,7 +841,7 @@ public class AnimationEditorScreen extends Screen {
             part.yRot = FbaniRig.ANGLES.y;
             part.zRot = FbaniRig.ANGLES.z;
         }
-        // The outer skin layer follows its part
+
         model.hat.copyFrom(model.head);
         model.jacket.copyFrom(model.body);
         model.rightSleeve.copyFrom(model.rightArm);
@@ -861,7 +854,6 @@ public class AnimationEditorScreen extends Screen {
         int top = height - 46, bottom = height - 28;
         graphics.fill(4, top, width - 4, bottom, 0x90000000);
 
-        // Skip grid lines that would be closer than 4 pixels
         int step = Math.max(1, (int) Math.ceil(4.0 * length / (width - 16)));
         if (step > 1) {
             step = (step + 4) / 5 * 5;
@@ -881,14 +873,12 @@ public class AnimationEditorScreen extends Screen {
         graphics.fill(x, top, x + 1, bottom, 0xFFFFFFFF);
     }
 
-    // ---------------------------------------------------------------- input
-
     @Override
     public boolean mouseClicked(double x, double y, int button) {
         if (super.mouseClicked(x, y, button)) {
             return true;
         }
-        setFocused(null); // so shortcuts work again after typing a name
+        setFocused(null);
         if (button != 0) {
             return false;
         }
@@ -896,7 +886,7 @@ public class AnimationEditorScreen extends Screen {
             int tick = tickAtX(x);
             seek(tick);
             drag = DRAG_TIME;
-            // Grabbing a marker moves that key
+
             int reach = Math.max(1, 4 * length / (width - 16));
             for (int d = 0; d <= reach; d++) {
                 int near = animation.find(tick - d) >= 0 ? tick - d
@@ -977,7 +967,7 @@ public class AnimationEditorScreen extends Screen {
                 case GLFW.GLFW_KEY_K -> addKey();
                 case GLFW.GLFW_KEY_M -> {
                     toggleMirror();
-                    rebuildWidgets(); // to relabel the button
+                    rebuildWidgets();
                 }
                 case GLFW.GLFW_KEY_DELETE -> deleteKey();
                 case GLFW.GLFW_KEY_LEFT -> seek(currentTick() - 1);
@@ -991,17 +981,11 @@ public class AnimationEditorScreen extends Screen {
         return super.keyPressed(key, scanCode, modifiers);
     }
 
-    // ---------------------------------------------------------------- widgets
-
-    /**
-     * A number box: drag sideways or scroll to change it, right click for zero. Hold shift for
-     * fine steps. Angles wrap at 360; moves stop at FbaniAnimation.MAX_MOVE.
-     */
     private class DragField extends AbstractWidget {
         private final int channel;
         private float shown = Float.NaN;
         private float raw;
-        private float applied; // how far this drag has turned the part so far
+        private float applied;
 
         DragField(int x, int y, int w, int h, int channel) {
             super(x, y, w, h, Component.empty());
@@ -1024,7 +1008,6 @@ public class AnimationEditorScreen extends Screen {
 
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            // render() has already sampled the pose for this frame
             float value = pose[selected * FbaniAnimation.CHANNELS + channel];
             if (value != shown) {
                 shown = value;
@@ -1063,14 +1046,13 @@ public class AnimationEditorScreen extends Screen {
                 applied = total;
                 return;
             }
-            // Without this, dragging past the limit would have to be dragged all the way back
+
             raw = Math.max(-FbaniAnimation.MAX_MOVE, Math.min(FbaniAnimation.MAX_MOVE, raw));
             set(Math.round(raw / step) * step);
         }
 
         @Override
         public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
-            // Shift turns the wheel sideways on some systems
             double amount = scrollY != 0 ? scrollY : scrollX;
             if (amount == 0) {
                 return false;
@@ -1088,6 +1070,24 @@ public class AnimationEditorScreen extends Screen {
         @Override
         protected void updateWidgetNarration(NarrationElementOutput output) {
             defaultButtonNarrationText(output);
+        }
+    }
+
+    @EventBusSubscriber(modid = "foxxboyysmovementmechanics", value = Dist.CLIENT)
+    public static class MenuButton {
+        @SubscribeEvent
+        public static void onScreenInit(ScreenEvent.Init.Post event) {
+            if (event.getScreen() instanceof TitleScreen title) {
+                event.addListener(Button.builder(Component.literal("Animation Editor"),
+                                button -> Minecraft.getInstance().setScreen(new AnimationEditorScreen(title)))
+                        .bounds(4, 4, 100, 20)
+                        .build());
+            } else if (event.getScreen() instanceof PauseScreen pause) {
+                event.addListener(Button.builder(Component.literal("Animations"),
+                                button -> Minecraft.getInstance().setScreen(new FbaniScreens.Actions(pause)))
+                        .bounds(4, 4, 100, 20)
+                        .build());
+            }
         }
     }
 }

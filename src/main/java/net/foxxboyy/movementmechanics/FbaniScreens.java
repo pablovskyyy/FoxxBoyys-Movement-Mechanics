@@ -13,16 +13,13 @@ import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
-/** The file list and the "which animation for which action" menu. */
 final class FbaniScreens {
-
     private FbaniScreens() {}
 
-    /** Lists the saved animations, a page at a time. */
     static class Picker extends Screen {
         private final Screen parent;
         private final boolean offerDefault;
-        /** Given null for "Default". */
+
         private final Consumer<Path> picked;
         private List<Path> files = List.of();
         private int page;
@@ -36,7 +33,6 @@ final class FbaniScreens {
                 files = found.filter(f -> f.toString().toLowerCase(Locale.ROOT)
                         .endsWith(FbaniAnimation.EXTENSION)).sorted().toList();
             } catch (IOException e) {
-                // no folder yet: nothing saved
             }
         }
 
@@ -46,7 +42,7 @@ final class FbaniScreens {
         }
 
         private void pick(Path file) {
-            picked.accept(file); // first, so the parent is rebuilt with the result
+            picked.accept(file);
             minecraft.setScreen(parent);
         }
 
@@ -93,7 +89,6 @@ final class FbaniScreens {
         }
     }
 
-    /** One button per action, showing what it currently plays. */
     static class Actions extends Screen {
         private final Screen parent;
         private String error = "";

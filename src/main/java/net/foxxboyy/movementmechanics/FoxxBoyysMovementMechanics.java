@@ -24,7 +24,6 @@ public class FoxxBoyysMovementMechanics {
         NeoForge.EVENT_BUS.register(this);
         modEventBus.addListener(this::addCreative);
 
-        // Server/gameplay config (synced when joining a world/server)
         modContainer.registerConfig(ModConfig.Type.SERVER, Config.SPEC);
     }
 

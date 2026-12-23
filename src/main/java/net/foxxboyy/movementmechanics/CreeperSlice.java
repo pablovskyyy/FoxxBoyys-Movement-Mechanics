@@ -21,15 +21,10 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
-/**
- * A sliced creeper charges up briefly, then blows up in a way that only hurts mobs:
- * no block damage, and nothing happens to the player who sliced it.
- */
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics")
 public final class CreeperSlice {
-
-    private static final int CHARGE_TICKS = 7;       // 20 ticks = 1 second
-    private static final float BLAST_RADIUS = 3.0F;   // same as a normal creeper; doubled if charged
+    private static final int CHARGE_TICKS = 7;
+    private static final float BLAST_RADIUS = 3.0F;
 
     private record Charge(UUID slicer, int ticksLeft) {}
 
@@ -38,9 +33,8 @@ public final class CreeperSlice {
     private CreeperSlice() {}
 
     public static void start(Creeper creeper, ServerPlayer slicer) {
-        // Slicing again doesn't restart the timer
         CHARGING.putIfAbsent(creeper.getUUID(), new Charge(slicer.getUUID(), CHARGE_TICKS));
-        creeper.setSwellDir(1); // swell and hiss
+        creeper.setSwellDir(1);
     }
 
     @SubscribeEvent
@@ -63,10 +57,9 @@ public final class CreeperSlice {
 
         CHARGING.put(creeper.getUUID(), new Charge(charge.slicer(), charge.ticksLeft() - 1));
         creeper.getNavigation().stop();
-        creeper.setSwellDir(1); // the creeper's own AI would otherwise calm it down
+        creeper.setSwellDir(1);
     }
 
-    /** A creeper that was already about to blow can finish its own fuse first: swap in our blast. */
     @SubscribeEvent
     public static void onVanillaExplosion(ExplosionEvent.Start event) {
         if (event.getExplosion().getDirectSourceEntity() instanceof Creeper creeper
@@ -77,7 +70,6 @@ public final class CreeperSlice {
         }
     }
 
-    /** Nothing else can kill the creeper while it charges. */
     @SubscribeEvent
     public static void onDamage(LivingIncomingDamageEvent event) {
         if (CHARGING.containsKey(event.getEntity().getUUID())) {
@@ -93,7 +85,6 @@ public final class CreeperSlice {
     }
 
     private static void detonate(ServerLevel level, Creeper creeper) {
-        // Removed first, so the explosion below isn't treated as the creeper's own
         Charge charge = CHARGING.remove(creeper.getUUID());
         if (charge == null) {
             return;
@@ -115,7 +106,7 @@ public final class CreeperSlice {
 
         level.explode(
                 creeper,
-                level.damageSources().explosion(creeper, slicer), // kills count for the slicer
+                level.damageSources().explosion(creeper, slicer),
                 mobsOnly,
                 creeper.getX(), creeper.getY(), creeper.getZ(),
                 creeper.isPowered() ? BLAST_RADIUS * 2 : BLAST_RADIUS,
@@ -123,7 +114,6 @@ public final class CreeperSlice {
                 Level.ExplosionInteraction.NONE
         );
 
-        // Explosions that break no blocks only get a small puff, so add the big burst
         level.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
                 creeper.getX(), creeper.getY(0.5), creeper.getZ(),
                 1, 0.0, 0.0, 0.0, 0.0);

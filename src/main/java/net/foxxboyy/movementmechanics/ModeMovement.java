@@ -14,10 +14,8 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-/** Client side of the moves that only some modes have: prone, vault/climb and parachute. */
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics", value = Dist.CLIENT)
 public class ModeMovement {
-
     private static boolean prone = false;
     private static boolean parachute = false;
     private static int parachuteTicks = 0;
@@ -29,17 +27,16 @@ public class ModeMovement {
     private static boolean previousCrouch = false;
     private static boolean previousJump = false;
     private static boolean previousSprint = false;
-    private static boolean swallowJump = false; // jump was used to stand up
+    private static boolean swallowJump = false;
 
-    // Realistic mode: hands on the top of a low wall, over it, then into a slide
     private static final double VAULT_MIN = 1.1;
     private static final double VAULT_MAX = 1.6;
-    private static final double VAULT_PUSH = 0.3;   // blocks a tick going over
-    private static final double VAULT_SLIDE = 0.4;  // speed the slide starts at
+    private static final double VAULT_PUSH = 0.3;
+    private static final double VAULT_SLIDE = 0.4;
     private static int riseTicks = 0;
     private static int pushTicks = 0;
-    private static int slideWindow = 0;             // time left to land and start sliding
-    private static int releaseTicks = 0;            // how long the hands keep pushing into the slide
+    private static int slideWindow = 0;
+    private static int releaseTicks = 0;
     private static double riseTarget = 0;
     private static double groundY = 0;
     private static double faceDistance = 0;
@@ -50,7 +47,6 @@ public class ModeMovement {
         return riseTicks > 0 || pushTicks > 0;
     }
 
-    /** The speed to start sliding at, once landed after a vault. Null the rest of the time. */
     static Vec3 takeVaultSlide(boolean onGround) {
         if (slideWindow <= 0 || isVaulting()) {
             return null;
@@ -73,7 +69,7 @@ public class ModeMovement {
                 pushTicks = 10;
                 player.setDeltaMovement(vaultDirection.x * VAULT_PUSH, 0, vaultDirection.z * VAULT_PUSH);
             } else if (riseTicks == 0) {
-                sendVault(player, false, Vec3.ZERO); // something got in the way
+                sendVault(player, false, Vec3.ZERO);
             } else {
                 player.setDeltaMovement(0, Math.min(0.25, left + 0.02), 0);
             }
@@ -108,7 +104,6 @@ public class ModeMovement {
             return false;
         }
 
-        // The lowest lift that clears the wall, narrowed down to find its real top
         double blocked = 0.0;
         double clear = -1.0;
         for (double up = 0.0625; up <= VAULT_MAX + 0.0625; up += 0.0625) {
@@ -130,7 +125,7 @@ public class ModeMovement {
             }
         }
         double top = player.getY() + clear;
-        double height = top - groundY; // from where you took off, so jumping doesn't add reach
+        double height = top - groundY;
         if (height < VAULT_MIN - 0.01 || height > VAULT_MAX + 0.01
                 || !SableCompat.noCollision(player, box.move(0, clear + 0.05, 0))) {
             return false;
@@ -150,15 +145,15 @@ public class ModeMovement {
         riseTicks = 20;
         slideWindow = 0;
         releaseTicks = 0;
-        swallowJump = true; // or the held key jumps straight out of the slide
+        swallowJump = true;
         sendVault(player, true, new Vec3(player.getX() + forward.x * faceDistance, top,
                 player.getZ() + forward.z * faceDistance));
         return true;
     }
 
     private static void sendVault(LocalPlayer player, boolean active, Vec3 edge) {
-        VaultPacket packet = new VaultPacket(player.getId(), active, edge.x, edge.y, edge.z, player.getYRot());
-        VaultPacket.setClient(player, packet);
+        MovementPackets.VaultPacket packet = new MovementPackets.VaultPacket(player.getId(), active, edge.x, edge.y, edge.z, player.getYRot());
+        MovementPackets.VaultPacket.setClient(player, packet);
         PacketDistributor.sendToServer(packet);
     }
 
@@ -166,19 +161,17 @@ public class ModeMovement {
         return prone;
     }
 
-    /** Cases where crawling ends whether or not there is room. */
     private static boolean mustRise(LocalPlayer player) {
         return !player.isAlive() || player.isPassenger() || player.getAbilities().flying;
     }
 
-    /** Whether a crouching player would fit here. Standing needs more, but then the game crouches you. */
     private static boolean roomToRise(LocalPlayer player) {
         AABB box = player.getDimensions(Pose.CROUCHING).makeBoundingBox(player.position()).deflate(1.0E-7);
         return SableCompat.noCollision(player, box);
     }
 
     static void sendFallReset() {
-        PacketDistributor.sendToServer(new MoveStatePacket(prone, SlideClient.isEnabled(), true));
+        PacketDistributor.sendToServer(new MovementPackets.MoveStatePacket(prone, SlideClient.isEnabled(), true));
     }
 
     static void reset() {
@@ -192,7 +185,6 @@ public class ModeMovement {
         swallowJump = false;
     }
 
-    /** Vaulting and climbing. Returns true while it is moving the player. */
     static boolean mantle(LocalPlayer player, Minecraft mc, boolean jumpDown) {
         if (Config.mode() == MovementMode.REALISTIC) {
             return vault(player, mc, jumpDown);
@@ -252,7 +244,7 @@ public class ModeMovement {
         Vec3 d = player.getDeltaMovement();
         player.setDeltaMovement(d.x, Math.max(d.y, -Config.PARACHUTE_FALL_SPEED.get()), d.z);
         player.fallDistance = 0;
-        // The server works out fall damage itself, so it has to be told
+
         if (parachuteTicks++ % 5 == 0) {
             sendFallReset();
         }
@@ -266,7 +258,6 @@ public class ModeMovement {
             return;
         }
 
-        // Counted from landing, so the push lasts into the start of the slide
         if (releaseTicks > 0 && (player.onGround() || SlideClient.isSliding() || slideWindow <= 0)
                 && --releaseTicks == 0) {
             sendVault(player, false, Vec3.ZERO);
@@ -275,10 +266,9 @@ public class ModeMovement {
         boolean allowed = Config.PRONE_ENABLED.get() && SlideClient.isEnabled() && player.isAlive()
                 && !player.isInWater() && !player.isPassenger() && !player.getAbilities().flying;
 
-        // Under something too low to crouch in, you stay down however you try to get up
         boolean canRise = !prone || mustRise(player) || roomToRise(player);
 
-        while (ModeKeys.PRONE.consumeClick()) {
+        while (Keys.PRONE.consumeClick()) {
             if (!prone) {
                 prone = allowed && player.onGround() && !SlideClient.isSliding();
             } else if (canRise) {
@@ -286,8 +276,6 @@ public class ModeMovement {
             }
         }
 
-        // Battlefield controls: the prone key toggles; crouch rises to a crouch,
-        // jump stands up without jumping, and sprint gets up running
         boolean crouch = mc.screen == null && mc.options.keyShift.isDown();
         boolean jump = mc.screen == null && mc.options.keyJump.isDown();
         boolean sprint = mc.screen == null && mc.options.keySprint.isDown();
@@ -314,7 +302,7 @@ public class ModeMovement {
         if (lastSentProne == null || lastSentProne != prone || lastSentEnabled != enabled) {
             lastSentProne = prone;
             lastSentEnabled = enabled;
-            PacketDistributor.sendToServer(new MoveStatePacket(prone, enabled, false));
+            PacketDistributor.sendToServer(new MovementPackets.MoveStatePacket(prone, enabled, false));
         }
     }
 
@@ -322,14 +310,13 @@ public class ModeMovement {
     public static void onPlayerTick(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) {
         net.minecraft.world.entity.player.Player player = event.getEntity();
         if (player.level().isClientSide) {
-            VaultPacket.Vault vault = VaultPacket.of(player);
+            MovementPackets.VaultPacket.Vault vault = MovementPackets.VaultPacket.of(player);
             if (vault != null) {
                 player.yBodyRot = vault.yaw();
             }
         }
     }
 
-    // Lying down you can't jump, and holding crouch mustn't slow the crawl or stop it at edges
     @SubscribeEvent
     public static void onInput(MovementInputUpdateEvent event) {
         if (!(event.getEntity() instanceof LocalPlayer)) {

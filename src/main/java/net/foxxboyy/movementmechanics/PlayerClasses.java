@@ -7,18 +7,37 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+
+import net.minecraft.client.player.Input;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.config.ModConfigEvent;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartingEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
-/**
- * Who is which Team Fortress 2 class. The server builds this from the config lists
- * and sends it to the clients. A player is only ever in one class.
- */
 public final class PlayerClasses {
-
-    /** Lower-case player name to class. Replaced as a whole, never edited. */
     private static volatile Map<String, TF2Class> server = Map.of();
     private static volatile Map<String, TF2Class> client = Map.of();
     private static volatile String localName;
@@ -34,7 +53,6 @@ public final class PlayerClasses {
         void close();
     }
 
-    /** Makes Config read this player's class until the scope is closed. Needed for all server code. */
     public static Scope of(Player player) {
         Scoped before = SCOPE.get();
         SCOPE.set(new Scoped(classOf(player), player.level().isClientSide));
@@ -47,7 +65,6 @@ public final class PlayerClasses {
         };
     }
 
-    /** The scoped player's class, or on a client the local player's. Null = no class. */
     static TF2Class current() {
         Scoped scoped = SCOPE.get();
         if (scoped != null) {
@@ -58,7 +75,6 @@ public final class PlayerClasses {
     }
 
     public static TF2Class classOf(Player player) {
-        // The profile can still be missing while the entity is being constructed
         if (player.getGameProfile() == null) {
             return null;
         }
@@ -66,7 +82,6 @@ public final class PlayerClasses {
         return map.get(lower(player.getGameProfile().getName()));
     }
 
-    /** The preset the server told this client about. Null in server code. */
     static MovementMode syncedMode() {
         Scoped scoped = SCOPE.get();
         return scoped != null && !scoped.clientSide() ? null : clientMode;
@@ -92,7 +107,6 @@ public final class PlayerClasses {
         local.level().players().forEach(Player::refreshDimensions);
     }
 
-    /** Moves a player to a class (null = no class), leaving any class they were in. */
     static void assign(MinecraftServer mc, String name, TF2Class target) {
         for (TF2Class c : TF2Class.values()) {
             List<String> list = new ArrayList<>(Config.CLASS_PLAYERS.get(c).get());
@@ -106,10 +120,6 @@ public final class PlayerClasses {
         reconcile(mc);
     }
 
-    /**
-     * Reads the config lists. If a name is in more than one (edited by hand), the class
-     * it was newly added to wins and the name is removed from the others.
-     */
     static synchronized void reconcile(MinecraftServer mc) {
         Map<String, List<TF2Class>> found = new LinkedHashMap<>();
         for (TF2Class c : TF2Class.values()) {
@@ -160,5 +170,186 @@ public final class PlayerClasses {
     static void clear() {
         server = Map.of();
         sentMode = null;
+    }
+
+    public enum TF2Class {
+        SCOUT("scout"), SOLDIER("soldier"), PYRO("pyro"), DEMOMAN("demoman"), HEAVY("heavy"),
+        ENGINEER("engineer"), MEDIC("medic"), SNIPER("sniper"), SPY("spy");
+
+        public final String key;
+
+        TF2Class(String key) {
+            this.key = key;
+        }
+    }
+
+    @EventBusSubscriber(modid = "foxxboyysmovementmechanics", bus = EventBusSubscriber.Bus.MOD)
+    public record ClassSyncPacket(Map<String, TF2Class> classes, MovementMode mode) implements CustomPacketPayload {
+        public static final Type<ClassSyncPacket> TYPE = new Type<>(
+                ResourceLocation.fromNamespaceAndPath("foxxboyysmovementmechanics", "class_sync"));
+
+        public static final StreamCodec<FriendlyByteBuf, ClassSyncPacket> STREAM_CODEC = StreamCodec.of(
+                (buf, packet) -> {
+                    buf.writeVarInt(packet.classes().size());
+                    packet.classes().forEach((name, tfClass) -> {
+                        buf.writeUtf(name);
+                        buf.writeEnum(tfClass);
+                    });
+                    buf.writeEnum(packet.mode());
+                },
+                buf -> {
+                    Map<String, TF2Class> map = new HashMap<>();
+                    for (int i = buf.readVarInt(); i > 0; i--) {
+                        String name = buf.readUtf();
+                        map.put(name, buf.readEnum(TF2Class.class));
+                    }
+                    return new ClassSyncPacket(map, buf.readEnum(MovementMode.class));
+                });
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+
+        @SubscribeEvent
+        public static void register(RegisterPayloadHandlersEvent event) {
+            event.registrar("3").playToClient(TYPE, STREAM_CODEC, (packet, context) -> context.enqueueWork(() ->
+                    PlayerClasses.receive(context.player(), packet.classes(), packet.mode())));
+        }
+    }
+
+    @EventBusSubscriber(modid = "foxxboyysmovementmechanics")
+    public static class ClassEvents {
+        @SubscribeEvent
+        public static void onServerStarting(ServerStartingEvent event) {
+            PlayerClasses.reconcile(event.getServer());
+        }
+
+        @SubscribeEvent
+        public static void onServerStopped(ServerStoppedEvent event) {
+            PlayerClasses.clear();
+        }
+
+        @SubscribeEvent
+        public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                PlayerClasses.sync();
+                player.refreshDimensions();
+            }
+        }
+
+        @SubscribeEvent
+        public static void registerCommands(RegisterCommandsEvent event) {
+            LiteralArgumentBuilder<CommandSourceStack> join = Commands.literal("join");
+            LiteralArgumentBuilder<CommandSourceStack> set = Commands.literal("set");
+            var target = Commands.argument("player", StringArgumentType.word())
+                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                            ctx.getSource().getOnlinePlayerNames(), builder));
+
+            for (TF2Class c : TF2Class.values()) {
+                join.then(Commands.literal(c.key).executes(ctx -> pick(ctx.getSource(), c)));
+                target.then(Commands.literal(c.key).executes(ctx ->
+                        apply(ctx.getSource(), StringArgumentType.getString(ctx, "player"), c)));
+            }
+
+            event.getDispatcher().register(Commands.literal("tf2class")
+                    .then(join)
+                    .then(Commands.literal("leave").executes(ctx -> pick(ctx.getSource(), null)))
+                    .then(set.requires(source -> source.hasPermission(2)).then(target))
+                    .then(Commands.literal("remove").requires(source -> source.hasPermission(2))
+                            .then(Commands.argument("player", StringArgumentType.word()).executes(ctx ->
+                                    apply(ctx.getSource(), StringArgumentType.getString(ctx, "player"), null))))
+                    .then(Commands.literal("list").executes(ctx -> list(ctx.getSource()))));
+
+            LiteralArgumentBuilder<CommandSourceStack> preset = Commands.literal("movementpreset")
+                    .requires(source -> source.hasPermission(2));
+            for (MovementMode mode : MovementMode.values()) {
+                preset.then(Commands.literal(mode.key).executes(ctx -> preset(ctx.getSource(), mode)));
+            }
+            event.getDispatcher().register(preset);
+        }
+
+        private static int preset(CommandSourceStack source, MovementMode mode) {
+            Config.MOVEMENT_MODE.set(mode);
+            Config.SPEC.save();
+            PlayerClasses.reconcile(source.getServer());
+            source.sendSuccess(() -> Component.literal("Everyone now uses the " + mode.key + " preset"), true);
+            return 1;
+        }
+
+        private static int pick(CommandSourceStack source, TF2Class tfClass)
+                throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+            ServerPlayer player = source.getPlayerOrException();
+            if (!Config.PLAYERS_CAN_PICK_CLASS.get() && !source.hasPermission(2)) {
+                source.sendFailure(Component.literal("Only operators can change classes on this server"));
+                return 0;
+            }
+            return apply(source, player.getGameProfile().getName(), tfClass);
+        }
+
+        private static int apply(CommandSourceStack source, String name, TF2Class tfClass) {
+            PlayerClasses.assign(source.getServer(), name, tfClass);
+            MovementMode mode = Config.MOVEMENT_MODE.get();
+            String note = mode == MovementMode.TEAM_FORTRESS
+                    ? "" : " (takes effect with the teamFortress preset)";
+            source.sendSuccess(() -> Component.literal(
+                    name + (tfClass == null ? " has no class now" : " is now " + tfClass.key) + note), true);
+            return 1;
+        }
+
+        private static int list(CommandSourceStack source) {
+            for (TF2Class c : TF2Class.values()) {
+                String names = String.join(", ", Config.CLASS_PLAYERS.get(c).get());
+                source.sendSuccess(() -> Component.literal(c.key + ": " + (names.isEmpty() ? "-" : names)), false);
+            }
+            return 1;
+        }
+    }
+
+    @EventBusSubscriber(modid = "foxxboyysmovementmechanics", bus = EventBusSubscriber.Bus.MOD)
+    public static class ClassConfigReload {
+        @SubscribeEvent
+        public static void onReload(ModConfigEvent.Reloading event) {
+            MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+            if (server != null && event.getConfig().getSpec() == Config.SPEC) {
+                server.execute(() -> PlayerClasses.reconcile(server));
+            }
+        }
+    }
+
+    @EventBusSubscriber(modid = "foxxboyysmovementmechanics", value = Dist.CLIENT)
+    public static class ClassSpeedClient {
+        private static final float VANILLA_SNEAK = 0.3F;
+
+        @SubscribeEvent
+        public static void onPlayerTick(PlayerTickEvent.Pre event) {
+            if (event.getEntity() instanceof LocalPlayer player && Config.SPEC.isLoaded()) {
+                ModeServer.applySpeed(player, !SlideClient.isEnabled());
+            }
+        }
+
+        @SubscribeEvent
+        public static void onInput(MovementInputUpdateEvent event) {
+            if (!(event.getEntity() instanceof LocalPlayer player) || !Config.SPEC.isLoaded()
+                    || Config.mode() != MovementMode.TEAM_FORTRESS || !SlideClient.isEnabled()
+                    || player.isInWater() || player.getAbilities().flying) {
+                return;
+            }
+
+            Input input = event.getInput();
+
+            if (player.isMovingSlowly()) {
+                float crouch = (float) Config.CROUCHED_FRACTION.get() / VANILLA_SNEAK;
+                input.forwardImpulse *= crouch;
+                input.leftImpulse *= crouch;
+            }
+
+            if (input.forwardImpulse < 0) {
+                float length = (float) Math.hypot(input.forwardImpulse, input.leftImpulse);
+                float scale = (float) Config.BACKWARD_FRACTION.get() / Math.max(1.0F, length);
+                input.forwardImpulse *= scale;
+                input.leftImpulse *= scale;
+            }
+        }
     }
 }

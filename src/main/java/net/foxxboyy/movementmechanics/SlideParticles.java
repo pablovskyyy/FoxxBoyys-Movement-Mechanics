@@ -13,12 +13,10 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
-/** Kicks up bits of the ground under anyone who is sliding. Each player can turn it off for themselves. */
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics", value = Dist.CLIENT)
 public final class SlideParticles {
-
-    private static final double MIN_SPEED = 0.1;   // blocks per tick: none while barely moving
-    private static final double AHEAD = 0.4;       // the feet are out in front in a slide
+    private static final double MIN_SPEED = 0.1;
+    private static final double AHEAD = 0.4;
     private static final int MAX_PER_TICK = 6;
 
     private SlideParticles() {}
@@ -46,7 +44,7 @@ public final class SlideParticles {
         if (speed < MIN_SPEED) {
             return;
         }
-        // Just below the feet, so slabs, carpets and snow layers are picked up too
+
         BlockState ground = level.getBlockState(BlockPos.containing(player.getX(), player.getY() - 0.05, player.getZ()));
         if (ground.isAir() || ground.getRenderShape() == RenderShape.INVISIBLE) {
             return;
@@ -60,7 +58,7 @@ public final class SlideParticles {
                     x + (level.random.nextDouble() - 0.5) * 0.5,
                     player.getY() + 0.1,
                     z + (level.random.nextDouble() - 0.5) * 0.5,
-                    -dx / speed, 1.0, -dz / speed); // thrown up and back
+                    -dx / speed, 1.0, -dz / speed);
         }
     }
 }

@@ -15,7 +15,6 @@ import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 @EventBusSubscriber(modid = FoxxBoyysMovementMechanics.MODID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public class FoxxBoyysMovementMechanicsClient {
     public FoxxBoyysMovementMechanicsClient(ModContainer container) {
-        // Client/visual config (loaded at startup, editable from Mods -> Config)
         container.registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC);
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
     }

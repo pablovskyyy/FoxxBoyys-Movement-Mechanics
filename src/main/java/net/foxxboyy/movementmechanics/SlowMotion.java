@@ -20,14 +20,8 @@ import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-/**
- * Singleplayer only: slows the tick rate while the player is in the thick of it. The client follows the
- * tick rate, so movement, mobs and projectiles all slow down together.
- * Times are counted in real milliseconds, worked out from the tick rate, so pausing doesn't use them up.
- */
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics")
 public class SlowMotion {
-
     private static final float NORMAL_RATE = 20.0F;
     private static final float RAMP_PER_TICK = 3.0F;
 
@@ -36,22 +30,17 @@ public class SlowMotion {
     private static final double PROJECTILE_MIN_SPEED = 0.3;
     private static final double HIT_SCORE = 1.5;
     private static final double EXPLOSION_SCORE = 4.0;
-    /** How much score from hits and explosions fades per real second. */
+
     private static final double FADE_PER_SECOND = 2.0;
 
-    /** Score from hits and explosions, per player. */
     private static final Map<UUID, Double> HEAT = new HashMap<>();
 
     private static boolean active;
-    private static volatile float setRate = NORMAL_RATE; // what we last set the tick rate to
+    private static volatile float setRate = NORMAL_RATE;
     private static double timeLeft;
     private static double cooldown;
     private static double cooldownLength;
 
-    /**
-     * The speed slow motion is running the game at, 1 when it isn't. The client reads this directly,
-     * which works because this is singleplayer only and both sides share one game process.
-     */
     public static float speed() {
         return setRate / NORMAL_RATE;
     }
@@ -62,7 +51,7 @@ public class SlowMotion {
             return;
         }
         Entity attacker = event.getSource().getEntity();
-        // Falling, drowning and the like have no attacker and aren't action
+
         if (attacker == null || attacker == event.getEntity()) {
             return;
         }
@@ -90,7 +79,7 @@ public class SlowMotion {
         if (ticks.isFrozen() || ticks.isSprinting()) {
             return;
         }
-        // Someone used /tick rate: leave their rate alone
+
         if (Math.abs(ticks.tickrate() - setRate) > 0.01F) {
             active = false;
             setRate = NORMAL_RATE;
@@ -110,8 +99,6 @@ public class SlowMotion {
         double seconds = 0;
         double wait = 0;
 
-        // Not on dedicated servers, and not once the world is opened to LAN. A slow motion that is
-        // already running then ends, because no player counts towards it any more
         boolean singleplayer = server.isSingleplayer() && !server.isPublished();
 
         for (ServerPlayer player : singleplayer ? server.getPlayerList().getPlayers() : List.<ServerPlayer>of()) {
@@ -127,7 +114,7 @@ public class SlowMotion {
                 if (score >= threshold) {
                     start = true;
                 }
-                // Keep going down to half the threshold, so it doesn't flicker on and off
+
                 if (score >= threshold / 2) {
                     keep = true;
                     slowRate = Math.min(slowRate, (float) (NORMAL_RATE * Config.SLOW_MO_SPEED.get()));

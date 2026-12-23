@@ -28,11 +28,8 @@ import java.util.UUID;
 
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics")
 public final class GrappleSwordSwap {
-
     private static final String MARKER = "fmm_slice_sword";
 
-    // Safety net only: the client asks for the grapple back when the hook ends, and the
-    // server swaps back on the sword attack. This just covers a lost packet / disconnect.
     private static final int SAFETY_TICKS = 100;
 
     private record Swap(ItemStack original, int ticksLeft) {}
@@ -40,26 +37,23 @@ public final class GrappleSwordSwap {
 
     private GrappleSwordSwap() {}
 
-    /** Works on both sides (components are synced), so the client can use it too. */
     public static boolean isSliceSword(ItemStack stack) {
-        if (stack.isEmpty() || stack.getItem() != KatanaItem.ATTACK_KATANA) return false;
+        if (stack.isEmpty() || stack.getItem() != ModItems.ATTACK_KATANA) return false;
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         return data != null && data.contains(MARKER);
     }
 
-    /** minSpeed -> Sharpness I, +0.25 speed per extra level, capped at V. */
     public static int sharpnessForSpeed(double speed, double minSpeed) {
         return Mth.clamp(1 + (int) ((speed - minSpeed) / 0.25), 1, 5);
     }
 
-    /** Replaces the held grapple with the sword. Returns false if the player isn't holding a grapple. */
     public static boolean apply(ServerPlayer player, int sharpness) {
         ItemStack held = player.getMainHandItem();
-        if (!(held.getItem() instanceof GrappleItem)) return false;
+        if (!(held.getItem() instanceof ModItems.GrappleItem)) return false;
 
-        ItemStack sword = new ItemStack(KatanaItem.ATTACK_KATANA);
-        sword.set(DataComponents.UNBREAKABLE, new Unbreakable(false));      // false = hide "Unbreakable" tooltip line
-        sword.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, false);         // no glint
+        ItemStack sword = new ItemStack(ModItems.ATTACK_KATANA);
+        sword.set(DataComponents.UNBREAKABLE, new Unbreakable(false));
+        sword.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, false);
 
         Holder<Enchantment> sharp = player.registryAccess()
                 .registryOrThrow(Registries.ENCHANTMENT)
@@ -75,7 +69,6 @@ public final class GrappleSwordSwap {
         return true;
     }
 
-    /** Puts the grapple back wherever the sword currently is. Does nothing if no swap is active. */
     public static void restore(Player player) {
         Swap swap = ACTIVE.remove(player.getUUID());
         if (swap == null) return;
@@ -94,15 +87,12 @@ public final class GrappleSwordSwap {
         inv.setChanged();
     }
 
-    // ------------------------------------------------------------ events
-
     @SubscribeEvent
     public static void onPlayerTick(PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         Swap swap = ACTIVE.get(player.getUUID());
         if (swap == null) return;
 
-        // Player scrolled/switched away from the sword, or the safety timer ran out
         if (!isSliceSword(player.getMainHandItem()) || swap.ticksLeft() <= 1) {
             restore(player);
         } else {
@@ -110,14 +100,11 @@ public final class GrappleSwordSwap {
         }
     }
 
-    /** Server-side backstop: Q, Ctrl+Q, or throwing it out of an inventory screen. */
     @SubscribeEvent
     public static void onToss(ItemTossEvent event) {
         ItemStack stack = event.getEntity().getItem();
         if (!isSliceSword(stack)) return;
 
-        // Cancelling only stops the item entity from spawning; the stack is already
-        // out of the inventory, so hand it back.
         event.setCanceled(true);
         Player player = event.getPlayer();
         if (player.getMainHandItem().isEmpty()) {
@@ -128,7 +115,6 @@ public final class GrappleSwordSwap {
         player.getInventory().setChanged();
     }
 
-    /** Swap back before death drops so the sword never ends up on the ground. */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onDeath(LivingDeathEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) restore(player);

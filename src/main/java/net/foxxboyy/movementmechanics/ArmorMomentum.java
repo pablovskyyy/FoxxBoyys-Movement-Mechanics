@@ -9,7 +9,6 @@ import net.minecraft.world.item.ArmorMaterials;
 import net.minecraft.world.item.ItemStack;
 
 public final class ArmorMomentum {
-
     private static final EquipmentSlot[] ARMOR_SLOTS = {
             EquipmentSlot.HEAD,
             EquipmentSlot.CHEST,
@@ -17,16 +16,11 @@ public final class ArmorMomentum {
             EquipmentSlot.FEET
     };
 
-    // Max total penalty across all 4 slots (0.45 => down to 0.55x build-up at full heavy armor)
     private static final double MAX_PENALTY = 0.45;
     private static final double MIN_MULTIPLIER = 1.0 - MAX_PENALTY;
 
     private ArmorMomentum() {}
 
-    /**
-     * Returns a multiplier in [MIN_MULTIPLIER, 1.0] for *velocity build-up*.
-     * Leather and Chainmail are explicitly exempt and add zero penalty.
-     */
     public static double buildUpMultiplier(Player player) {
         if (player == null) {
             return 1.0;
@@ -76,7 +70,6 @@ public final class ArmorMomentum {
             return 1.0;
         }
 
-        // Fallback for modded armor materials: scale lightly by toughness & defense
         double toughness = armor.getToughness();
         double defense = material.value().getDefense(armor.getType());
         return Math.min(1.15, Math.max(0.45, (defense * 0.08) + (toughness * 0.12)));

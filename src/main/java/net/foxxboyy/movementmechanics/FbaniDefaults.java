@@ -2,9 +2,7 @@ package net.foxxboyy.movementmechanics;
 
 import java.io.IOException;
 
-/** The .fbani animations that come with the mod, used where a player has picked nothing. */
 final class FbaniDefaults {
-
     private static final FbaniAnimation SHORT_WALL_IDLE = parse("""
             key 0
             head 84 0 0 0 0 0
@@ -83,7 +81,6 @@ final class FbaniDefaults {
 
     private FbaniDefaults() {}
 
-    /** Null if the default for this action is posed in code. */
     static FbaniAnimation get(FbaniAction action) {
         return switch (action) {
             case COVER_LOW_IDLE -> SHORT_WALL_IDLE;

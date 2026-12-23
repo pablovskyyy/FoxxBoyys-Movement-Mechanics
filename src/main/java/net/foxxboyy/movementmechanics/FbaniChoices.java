@@ -14,10 +14,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** This player's picks, kept in "choices.txt" next to the animations. Client only. */
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics", value = Dist.CLIENT)
 public final class FbaniChoices {
-
     private static final int COUNT = FbaniAction.ALL.length;
     private static final String[] FILES = new String[COUNT];
     private static final FbaniAnimation[] LOADED = new FbaniAnimation[COUNT];
@@ -26,13 +24,11 @@ public final class FbaniChoices {
 
     private FbaniChoices() {}
 
-    /** Indexed by action, or null if everything is on default. */
     static FbaniAnimation[] own() {
         read();
         return any ? LOADED : null;
     }
 
-    /** The chosen file name, or null for default. */
     static String file(FbaniAction action) {
         read();
         return FILES[action.ordinal()];
@@ -42,7 +38,6 @@ public final class FbaniChoices {
         return file(action) != null && LOADED[action.ordinal()] == null;
     }
 
-    /** Null picks the default. Returns why it failed, or null if it worked. */
     static String choose(FbaniAction action, Path file) {
         read();
         int i = action.ordinal();
@@ -64,7 +59,6 @@ public final class FbaniChoices {
         return save();
     }
 
-    /** Call after a file is saved, so actions using it pick up the changes. */
     static void reload(String fileName) {
         read();
         for (int i = 0; i < COUNT; i++) {
@@ -81,7 +75,7 @@ public final class FbaniChoices {
             FbaniAnimation animation = FbaniAnimation.load(AnimationEditorScreen.saveFolder().resolve(fileName));
             return animation.write().length() > FbaniPacket.MAX_TEXT ? null : animation;
         } catch (IOException e) {
-            return null; // deleted or broken: falls back to the default
+            return null;
         }
     }
 
@@ -108,13 +102,13 @@ public final class FbaniChoices {
                     continue;
                 }
                 String key = line.substring(0, equals).strip();
-                // Tall cover used to be one action. Old short wall picks are dropped for the new defaults
+
                 boolean oldTall = key.equalsIgnoreCase("cover_tall");
                 for (FbaniAction action : FbaniAction.ALL) {
                     if (action.name().equalsIgnoreCase(key) || oldTall
                             && (action == FbaniAction.COVER_TALL_IDLE || action == FbaniAction.COVER_TALL_WALK)) {
                         String name = line.substring(equals + 1).strip();
-                        // Plain file names only
+
                         if (name.endsWith(FbaniAnimation.EXTENSION) && !name.contains("/") && !name.contains("\\")) {
                             FILES[action.ordinal()] = name;
                             LOADED[action.ordinal()] = load(name);

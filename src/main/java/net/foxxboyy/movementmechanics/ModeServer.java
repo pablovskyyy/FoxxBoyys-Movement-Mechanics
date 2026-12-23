@@ -18,22 +18,19 @@ import net.neoforged.neoforge.common.NeoForgeMod;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
-/** Server side: each mode's walking speed, the prone pose and fall resets. */
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics")
 public class ModeServer {
-
     private static final ResourceLocation SPEED_ID =
             ResourceLocation.fromNamespaceAndPath("foxxboyysmovementmechanics", "mode_speed");
 
     private static final Set<UUID> PRONE = new HashSet<>();
     private static final Set<UUID> DISABLED = new HashSet<>();
 
-    /** Whether this player has switched the mechanics off and is allowed to. */
     static boolean isOff(ServerPlayer player) {
         return DISABLED.contains(player.getUUID()) && Config.ALLOW_PLAYER_TOGGLE.get();
     }
 
-    static void update(ServerPlayer player, MoveStatePacket packet) {
+    static void update(ServerPlayer player, MovementPackets.MoveStatePacket packet) {
         try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
             UUID id = player.getUUID();
             if (packet.prone() && Config.PRONE_ENABLED.get()) {
@@ -67,7 +64,6 @@ public class ModeServer {
         if (PRONE.contains(player.getUUID()) && Config.PRONE_ENABLED.get()) {
             player.setPose(Pose.SWIMMING);
         }
-
     }
 
     @SubscribeEvent
@@ -78,13 +74,11 @@ public class ModeServer {
         }
     }
 
-    // Vanilla speeds in blocks per tick, which the modifiers are measured against
     private static final double VANILLA_WALK = 4.317 / 20.0;
     private static final double VANILLA_SPRINT = 5.612 / 20.0;
     private static final double VANILLA_WATER = 0.098;
     private static final double VANILLA_WATER_SPRINT = 0.196;
 
-    /** Used on both sides. In Team Fortress mode the result is the same whether sprinting or not. */
     static void applySpeed(Player player, boolean off) {
         try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
             double ground = 0.0;
@@ -111,6 +105,10 @@ public class ModeServer {
         if (extra == 0.0) {
             attribute.removeModifier(SPEED_ID);
         } else {
+            AttributeModifier current = attribute.getModifier(SPEED_ID);
+            if (current != null && current.amount() == extra) {
+                return;
+            }
             attribute.addOrUpdateTransientModifier(
                     new AttributeModifier(SPEED_ID, extra, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
         }

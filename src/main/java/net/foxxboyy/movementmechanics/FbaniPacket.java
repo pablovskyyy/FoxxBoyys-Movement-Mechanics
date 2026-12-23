@@ -20,14 +20,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * One player's animation for one action, synced both ways. The whole file is sent, because other
- * players don't have it. Empty text means the default; action -1 forgets the player.
- */
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics")
 public record FbaniPacket(UUID player, int action, String text) implements CustomPacketPayload {
-
-    /** A client can't send more than 32767 bytes at once. */
     public static final int MAX_TEXT = 30000;
 
     public static final Type<FbaniPacket> TYPE = new Type<>(
@@ -39,7 +33,6 @@ public record FbaniPacket(UUID player, int action, String text) implements Custo
             ByteBufCodecs.stringUtf8(MAX_TEXT), FbaniPacket::text,
             FbaniPacket::new);
 
-    // Separate maps, because a single player game runs both sides in one program
     private static final Map<UUID, String[]> SERVER = new HashMap<>();
     private static final Map<UUID, FbaniAnimation[]> CLIENT = new HashMap<>();
 
@@ -48,7 +41,6 @@ public record FbaniPacket(UUID player, int action, String text) implements Custo
         return TYPE;
     }
 
-    /** Another player's choices, indexed by action, or null if they use only defaults. */
     static FbaniAnimation[] remote(UUID player) {
         return CLIENT.get(player);
     }
@@ -69,7 +61,6 @@ public record FbaniPacket(UUID player, int action, String text) implements Custo
             String text = null;
             if (!packet.text.isEmpty()) {
                 try {
-                    // Checked and clamped here, so a modified client can't send nonsense to others
                     text = FbaniAnimation.parse(packet.text).write();
                 } catch (IOException e) {
                     return;
@@ -84,7 +75,7 @@ public record FbaniPacket(UUID player, int action, String text) implements Custo
                 return;
             }
             texts[packet.action] = text;
-            // The sender's own id, whatever the packet claimed
+
             PacketDistributor.sendToAllPlayers(
                     new FbaniPacket(player.getUUID(), packet.action, text == null ? "" : text));
         });
