@@ -840,11 +840,12 @@ public class HumanoidModelMixin {
                 part.yRot = angles.y;
                 part.zRot = angles.z;
             }
+            net.foxxboyy.movementmechanics.FbaniTool.fade(player, from[parts.length], t);
             limbsMoved = true;
             hat.copyFrom(head);
         }
 
-        float[][] now = lastPose.computeIfAbsent(player, p -> new float[6][7]);
+        float[][] now = lastPose.computeIfAbsent(player, p -> new float[7][7]);
         for (int i = 0; i < parts.length; i++) {
             ModelPart part = parts[i];
             scratch.rotationZYX(part.zRot, part.yRot, part.xRot);
@@ -857,6 +858,7 @@ public class HumanoidModelMixin {
             out[5] = scratch.z;
             out[6] = scratch.w;
         }
+        net.foxxboyy.movementmechanics.FbaniTool.save(player, now[parts.length]);
     }
 
     /** One bit or two for everything that switches a pose on or off. */
@@ -883,6 +885,10 @@ public class HumanoidModelMixin {
         state |= cover != null && cover.kind() == CoverPacket.TALL ? 1 << 16 : 0;
         state |= cover != null && cover.peeking() ? 1 << 17 : 0;
         state |= net.foxxboyy.movementmechanics.VaultPacket.of(player) != null ? 1 << 18 : 0;
+        // Fade when swapping to or from a tool, so held animations don't snap
+        net.foxxboyy.movementmechanics.FbaniAction held =
+                net.foxxboyy.movementmechanics.HeldAnimations.action(player.getMainHandItem());
+        state |= held == null ? 0 : held.ordinal() << 19;
         return state;
     }
 }

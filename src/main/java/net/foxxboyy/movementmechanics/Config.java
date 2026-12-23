@@ -215,6 +215,13 @@ public class Config {
     public static final DoubleSetting FALL_ACCELERATION;
     public static final DoubleSetting FALL_MAX_SPEED;
 
+    // Slow motion
+    public static final BoolSetting SLOW_MO_ENABLED;
+    public static final DoubleSetting SLOW_MO_SPEED;
+    public static final DoubleSetting SLOW_MO_THRESHOLD;
+    public static final DoubleSetting SLOW_MO_SECONDS;
+    public static final DoubleSetting SLOW_MO_COOLDOWN_SECONDS;
+
     // Grappling hook / Katana
     public static final BoolSetting GRAPPLE_ENABLED;
     public static final BoolSetting GRAPPLE_MOB_ENABLED;
@@ -260,6 +267,7 @@ public class Config {
     public static final BoolSetting GRAPPLE_SLICE_ENABLED;
     public static final BoolSetting GRAPPLE_ELYTRA_ENABLED;
     public static final BoolSetting PRONE_ENABLED;
+    public static final DoubleSetting CRAWL_SPEED;
     public static final BoolSetting MANTLE_ENABLED;
     public static final BoolSetting PARACHUTE_ENABLED;
     public static final BoolSetting DOUBLE_JUMP_ENABLED;
@@ -455,6 +463,29 @@ public class Config {
         GRAPPLE_ELYTRA_ENABLED = bool("grappleElytraEnabled",
                 "Hook speed boost while gliding with an elytra",
                 true);
+
+        SLOW_MO_ENABLED = bool("slowMoEnabled",
+                "Slow time down when there is a lot of action. Singleplayer only (off once the world is opened to LAN)",
+                false);
+
+        section = "slowMo";
+
+        SLOW_MO_SPEED = dbl("slowMoSpeed",
+                "Game speed during slow motion (0.4 = 40% of normal speed)",
+                0.1, 0.9, 0.4);
+
+        SLOW_MO_THRESHOLD = dbl("slowMoThreshold",
+                "How much action starts slow motion. A mob targeting you nearby = 1, an incoming projectile = 2, "
+                        + "a recent hit = 1.5, an explosion = 4. Higher = rarer",
+                1.0, 100.0, 6.0);
+
+        SLOW_MO_SECONDS = dbl("slowMoSeconds",
+                "Longest a slow motion lasts, in real seconds",
+                0.5, 60.0, 4.0);
+
+        SLOW_MO_COOLDOWN_SECONDS = dbl("slowMoCooldownSeconds",
+                "Real seconds after a slow motion before the next one can start",
+                0.0, 300.0, 8.0);
 
         section = "general";
 
@@ -765,6 +796,10 @@ public class Config {
         PRONE_ENABLED = bool("proneEnabled",
                 "Lying down with the prone key",
                 false);
+
+        CRAWL_SPEED = dbl("crawlSpeed",
+                "Crawling speed as a share of the normal crawl (1 = unchanged)",
+                0.1, 1.0, 0.5);
 
         MANTLE_ENABLED = bool("mantleEnabled",
                 "Vaulting and climbing ledges (hold forward and jump)",

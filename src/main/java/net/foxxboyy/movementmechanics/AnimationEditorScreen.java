@@ -20,7 +20,11 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.fml.loading.FMLPaths;
 import org.lwjgl.glfw.GLFW;
 
@@ -33,7 +37,7 @@ import java.util.List;
 /** Main menu keyframe editor for .fbani animations. Needs no world: it draws its own player model. */
 public class AnimationEditorScreen extends Screen {
 
-    private static final String[] PART_NAMES = {"Head", "Body", "Right arm", "Left arm", "Right leg", "Left leg"};
+    private static final String[] PART_NAMES = {"Head", "Body", "Right arm", "Left arm", "Right leg", "Left leg", "Tool"};
     private static final String[] CHANNEL_NAMES = {"X", "Y", "Z", "Right", "Up", "Forward"};
     private static final int UNDO_LIMIT = 100;
     private static final int DRAG_NONE = 0, DRAG_VIEW = 1, DRAG_TIME = 2, DRAG_KEY = 3;
@@ -59,6 +63,10 @@ public class AnimationEditorScreen extends Screen {
     private int drag = DRAG_NONE;
     private int dragTick;
     private String status = "";
+    private long statusSince;
+    private int statusHold; // ms at full strength
+    private static final int STATUS_FADE = 800;
+    private boolean mirror;
     private static final int TEST_OFF = 0, TEST_WALK = 1, TEST_RUN = 2;
     /** The game draws players a little smaller than their model, so the floor allows for that. */
     private static final float PIXELS_PER_BLOCK = 16.0F / 0.9375F;
@@ -76,7 +84,11 @@ public class AnimationEditorScreen extends Screen {
     private int propSide;
     private int propGap = 6; // pixels from the middle of the player to the near face
     private int moving;
+    private static final String[] TOOLS = {"nothing", "sword", "pickaxe", "axe", "shovel", "hoe", "katana"};
+    private int tool;
+    private ItemStack toolStack = ItemStack.EMPTY;
     private SwaySlider swaySlider;
+    private Button toolButton;
 
     private final float[] pose = new float[FbaniAnimation.POSE_SIZE];
     private final Button[] partButtons = new Button[PART_NAMES.length];
@@ -130,12 +142,17 @@ public class AnimationEditorScreen extends Screen {
 
         for (int i = 0; i < PART_NAMES.length; i++) {
             int part = i;
-            partButtons[i] = button(4, 28 + i * 17, 76, 16, PART_NAMES[i], () -> select(part));
+            partButtons[i] = button(4, 28 + i * 13, 76, 12, PART_NAMES[i], () -> select(part));
         }
-        button(4, 132, 37, 16, "Copy", this::copyPose);
-        button(43, 132, 37, 16, "Paste", this::pastePose);
-        button(4, 150, 76, 16, "Reset part", this::resetPart);
-        swaySlider = addRenderableWidget(new SwaySlider(4, 168, 76, 16));
+        toolButton = button(4, 120, 76, 12, toolLabel(), () -> holdTool((tool + 1) % TOOLS.length));
+        button(4, 133, 37, 12, "Copy", this::copyPose);
+        button(43, 133, 37, 12, "Paste", this::pastePose);
+        button(4, 146, 76, 12, "Reset part", this::resetPart);
+        swaySlider = addRenderableWidget(new SwaySlider(4, 160, 76, 13));
+        addRenderableWidget(Button.builder(Component.literal(mirrorLabel()), b -> {
+            toggleMirror();
+            b.setMessage(Component.literal(mirrorLabel()));
+        }).bounds(4, 175, 76, 13).build());
         select(selected);
 
         if (viewPanel) {
@@ -244,6 +261,32 @@ public class AnimationEditorScreen extends Screen {
         if (pose[index] != value) {
             changing();
             animation.keyAt(currentTick()).pose[index] = value;
+            mirrorSelected();
+        }
+    }
+
+    private String mirrorLabel() {
+        return mirror ? "Mirror: on" : "Mirror: off";
+    }
+
+    private void toggleMirror() {
+        mirror = !mirror;
+    }
+
+    /** In mirror mode, makes the opposite limb a reflection of the selected one on this tick. */
+    private void mirrorSelected() {
+        int other = FbaniAnimation.partner(selected);
+        if (!mirror || other < 0) {
+            return;
+        }
+        animation.sample(time, pose);
+        for (int c = 0; c < FbaniAnimation.CHANNELS; c++) {
+            float wanted = FbaniAnimation.mirrored(c, pose[selected * FbaniAnimation.CHANNELS + c]);
+            int index = other * FbaniAnimation.CHANNELS + c;
+            if (pose[index] != wanted) {
+                changing();
+                animation.keyAt(currentTick()).pose[index] = wanted;
+            }
         }
     }
 
@@ -263,6 +306,11 @@ public class AnimationEditorScreen extends Screen {
         org.joml.Quaternionf parent = new org.joml.Quaternionf();
         if (base != body) {
             parent.rotationZYX(pose[body + 2] * rad, pose[body + 1] * rad, pose[body] * rad);
+        }
+        if (selected == FbaniAnimation.TOOL) {
+            int arm = 2 * FbaniAnimation.CHANNELS; // the tool turns inside the right arm
+            parent.mul(new org.joml.Quaternionf().rotationZYX(
+                    pose[arm + 2] * rad, pose[arm + 1] * rad, pose[arm] * rad));
         }
         org.joml.Quaternionf turned = new org.joml.Quaternionf(parent).conjugate()
                 .mul(new org.joml.Quaternionf().rotationAxis(degrees * rad,
@@ -286,6 +334,7 @@ public class AnimationEditorScreen extends Screen {
         for (int i = 0; i < 3; i++) {
             key[base + i] = FbaniAnimation.limit(base + i, net.minecraft.util.Mth.wrapDegrees(best[i]));
         }
+        mirrorSelected();
     }
 
     private void addKey() {
@@ -309,12 +358,13 @@ public class AnimationEditorScreen extends Screen {
         for (int c = 0; c < FbaniAnimation.CHANNELS; c++) {
             setValue(c, 0.0F);
         }
+        mirrorSelected(); // the other side may need it even if this one was already at rest
     }
 
     private void copyPose() {
         clipboard = new float[FbaniAnimation.POSE_SIZE];
         animation.sample(time, clipboard);
-        status = "Pose copied";
+        showStatus("Pose copied");
     }
 
     private void pastePose() {
@@ -339,6 +389,9 @@ public class AnimationEditorScreen extends Screen {
         selected = part;
         for (int i = 0; i < partButtons.length; i++) {
             partButtons[i].active = i != part; // the greyed one is the one being edited
+        }
+        if (part == FbaniAnimation.TOOL && tool == 0) {
+            holdTool(1); // so there is something to see
         }
     }
 
@@ -392,7 +445,7 @@ public class AnimationEditorScreen extends Screen {
             return;
         }
         if (animation.lastTick() == 0) {
-            status = "Add a second key first";
+            showStatus("Add a second key first");
             return;
         }
         if (walkTest == TEST_OFF) {
@@ -431,6 +484,7 @@ public class AnimationEditorScreen extends Screen {
 
         /** Follows the selected part, undo and opening another file. */
         void sync() {
+            active = selected != FbaniAnimation.TOOL;
             value = animation.sway[selected] / FbaniAnimation.MAX_SWAY;
             updateMessage();
         }
@@ -453,6 +507,10 @@ public class AnimationEditorScreen extends Screen {
             if (amount != animation.sway[selected]) {
                 changing();
                 animation.sway[selected] = amount;
+                int other = FbaniAnimation.partner(selected);
+                if (mirror && other >= 0) {
+                    animation.sway[other] = amount;
+                }
             }
         }
     }
@@ -485,6 +543,29 @@ public class AnimationEditorScreen extends Screen {
                 time = end;
                 setPlaying(false);
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- status
+
+    private void showStatus(String text) {
+        status = text;
+        statusSince = Util.getMillis();
+        statusHold = 1500;
+    }
+
+    /** Stays longer, so there is time to read it. */
+    private void showError(String text) {
+        showStatus(text);
+        statusHold = 5000;
+    }
+
+    private void drawStatus(GuiGraphics graphics) {
+        long left = statusHold + STATUS_FADE - (Util.getMillis() - statusSince);
+        int alpha = (int) (255 * Math.min(left, STATUS_FADE) / STATUS_FADE);
+        // Below 4 the font treats the colour as fully solid
+        if (!status.isEmpty() && alpha >= 4) {
+            graphics.drawString(font, status, 86, 29, alpha << 24 | 0xFFFF55);
         }
     }
 
@@ -523,11 +604,11 @@ public class AnimationEditorScreen extends Screen {
             animation.save(file);
             openFile = file;
             dirty = false;
-            status = "Saved " + file.getFileName();
+            showStatus("Saved " + file.getFileName());
             FbaniChoices.reload(file.getFileName().toString());
         } catch (IOException e) {
             FoxxBoyysMovementMechanics.LOGGER.error("Could not save {}", file, e);
-            status = "Save failed, see the log";
+            showError("Save failed, see the log");
         }
     }
 
@@ -541,10 +622,10 @@ public class AnimationEditorScreen extends Screen {
             dirty = false;
             length = Math.max(20, animation.lastTick());
             time = 0.0F;
-            status = "Opened " + fileName;
+            showStatus("Opened " + fileName);
         } catch (IOException e) {
             FoxxBoyysMovementMechanics.LOGGER.error("Could not open {}", file, e);
-            status = "Can't open: " + e.getMessage();
+            showError("Can't open: " + e.getMessage());
         }
     }
 
@@ -554,7 +635,7 @@ public class AnimationEditorScreen extends Screen {
             Files.createDirectories(folder);
             Util.getPlatform().openFile(folder.toFile());
         } catch (IOException e) {
-            status = "Can't open the folder";
+            showError("Can't open the folder");
         }
     }
 
@@ -615,7 +696,7 @@ public class AnimationEditorScreen extends Screen {
         PoseStack stack = graphics.pose();
         stack.pushPose();
         stack.translate(0.0F, 0.0F, 2500.0F); // in front of the model
-        graphics.drawString(font, status, 86, 29, 0xFFFF55);
+        drawStatus(graphics);
         String info = "Tick " + FbaniAnimation.number(Math.round(time)) + " / " + length
                 + (dirty ? "  (unsaved)" : "");
         graphics.drawString(font, info, 86, viewBottom() - 10, 0xAAAAAA);
@@ -646,6 +727,9 @@ public class AnimationEditorScreen extends Screen {
         Lighting.setupForEntityInInventory();
         VertexConsumer buffer = graphics.bufferSource().getBuffer(skin);
         model.renderToBuffer(stack, buffer, 0xF000F0, OverlayTexture.NO_OVERLAY);
+        if (!toolStack.isEmpty()) {
+            drawTool(graphics);
+        }
         graphics.flush();
         if (prop != 0) {
             drawProp(graphics); // after the player, so a see-through wall shows them behind it
@@ -653,6 +737,40 @@ public class AnimationEditorScreen extends Screen {
         stack.popPose();
         Lighting.setupFor3DItems();
         graphics.disableScissor();
+    }
+
+    private String toolLabel() {
+        return "Show: " + (tool == 0 ? "no tool" : TOOLS[tool]);
+    }
+
+    private void holdTool(int choice) {
+        tool = choice;
+        toolStack = switch (choice) {
+            case 1 -> new ItemStack(Items.IRON_SWORD);
+            case 2 -> new ItemStack(Items.IRON_PICKAXE);
+            case 3 -> new ItemStack(Items.IRON_AXE);
+            case 4 -> new ItemStack(Items.IRON_SHOVEL);
+            case 5 -> new ItemStack(Items.IRON_HOE);
+            case 6 -> new ItemStack(GrappleItem.HOOK);
+            default -> ItemStack.EMPTY;
+        };
+        if (toolButton != null) {
+            toolButton.setMessage(Component.literal(toolLabel()));
+        }
+    }
+
+    /** In the right hand, placed the way the game places held items. */
+    private void drawTool(GuiGraphics graphics) {
+        PoseStack stack = graphics.pose();
+        stack.pushPose();
+        model.translateToHand(HumanoidArm.RIGHT, stack);
+        FbaniTool.apply(pose, stack);
+        stack.mulPose(Axis.XP.rotationDegrees(-90.0F));
+        stack.mulPose(Axis.YP.rotationDegrees(180.0F));
+        stack.translate(1.0F / 16.0F, 0.125F, -0.625F);
+        Minecraft.getInstance().getItemRenderer().renderStatic(toolStack, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
+                0xF000F0, OverlayTexture.NO_OVERLAY, stack, graphics.bufferSource(), null, 0);
+        stack.popPose();
     }
 
     /** A striped floor under the feet, sliding back at the speed the player would be moving. */
@@ -857,6 +975,10 @@ public class AnimationEditorScreen extends Screen {
             switch (key) {
                 case GLFW.GLFW_KEY_SPACE -> togglePlay();
                 case GLFW.GLFW_KEY_K -> addKey();
+                case GLFW.GLFW_KEY_M -> {
+                    toggleMirror();
+                    rebuildWidgets(); // to relabel the button
+                }
                 case GLFW.GLFW_KEY_DELETE -> deleteKey();
                 case GLFW.GLFW_KEY_LEFT -> seek(currentTick() - 1);
                 case GLFW.GLFW_KEY_RIGHT -> seek(currentTick() + 1);

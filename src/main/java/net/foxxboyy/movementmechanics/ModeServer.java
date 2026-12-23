@@ -28,6 +28,11 @@ public class ModeServer {
     private static final Set<UUID> PRONE = new HashSet<>();
     private static final Set<UUID> DISABLED = new HashSet<>();
 
+    /** Whether this player has switched the mechanics off and is allowed to. */
+    static boolean isOff(ServerPlayer player) {
+        return DISABLED.contains(player.getUUID()) && Config.ALLOW_PLAYER_TOGGLE.get();
+    }
+
     static void update(ServerPlayer player, MoveStatePacket packet) {
         try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
             UUID id = player.getUUID();

@@ -166,6 +166,17 @@ public class ModeMovement {
         return prone;
     }
 
+    /** Cases where crawling ends whether or not there is room. */
+    private static boolean mustRise(LocalPlayer player) {
+        return !player.isAlive() || player.isPassenger() || player.getAbilities().flying;
+    }
+
+    /** Whether a crouching player would fit here. Standing needs more, but then the game crouches you. */
+    private static boolean roomToRise(LocalPlayer player) {
+        AABB box = player.getDimensions(Pose.CROUCHING).makeBoundingBox(player.position()).deflate(1.0E-7);
+        return SableCompat.noCollision(player, box);
+    }
+
     static void sendFallReset() {
         PacketDistributor.sendToServer(new MoveStatePacket(prone, SlideClient.isEnabled(), true));
     }
@@ -264,8 +275,15 @@ public class ModeMovement {
         boolean allowed = Config.PRONE_ENABLED.get() && SlideClient.isEnabled() && player.isAlive()
                 && !player.isInWater() && !player.isPassenger() && !player.getAbilities().flying;
 
+        // Under something too low to crouch in, you stay down however you try to get up
+        boolean canRise = !prone || mustRise(player) || roomToRise(player);
+
         while (ModeKeys.PRONE.consumeClick()) {
-            prone = !prone && allowed && player.onGround() && !SlideClient.isSliding();
+            if (!prone) {
+                prone = allowed && player.onGround() && !SlideClient.isSliding();
+            } else if (canRise) {
+                prone = false;
+            }
         }
 
         // Battlefield controls: the prone key toggles; crouch rises to a crouch,
@@ -274,7 +292,7 @@ public class ModeMovement {
         boolean jump = mc.screen == null && mc.options.keyJump.isDown();
         boolean sprint = mc.screen == null && mc.options.keySprint.isDown();
 
-        if (prone) {
+        if (prone && canRise) {
             if (jump && !previousJump) {
                 prone = false;
                 swallowJump = true;
@@ -323,6 +341,9 @@ public class ModeMovement {
         if (prone) {
             event.getInput().jumping = false;
             event.getInput().shiftKeyDown = false;
+            float slow = (float) Config.CRAWL_SPEED.get();
+            event.getInput().forwardImpulse *= slow;
+            event.getInput().leftImpulse *= slow;
         } else if (swallowJump) {
             event.getInput().jumping = false;
         }

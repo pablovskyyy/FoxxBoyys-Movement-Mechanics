@@ -31,7 +31,15 @@ public enum FbaniAction {
     COVER_TALL_WALK("Tall wall walk", true),
     AXE("Axe swing", false),
     SLASH("Katana slash", false),
-    DEATH("Fall death", false);
+    DEATH("Fall death", false),
+    // Held tools. Added at the end, so the numbers sent over the network stay as they were.
+    // These only move the parts their animation moves, so walking and the rest carry on under them
+    HOLD_SWORD("Hold sword", true),
+    HOLD_PICKAXE("Hold pickaxe", true),
+    HOLD_AXE("Hold axe", true),
+    HOLD_SHOVEL("Hold shovel", true),
+    HOLD_HOE("Hold hoe", true),
+    HOLD_KATANA("Hold katana", true);
 
     /** Shared, because values() copies the array on every call. Don't modify. */
     public static final FbaniAction[] ALL = values();
@@ -39,6 +47,10 @@ public enum FbaniAction {
     public final String label;
     /** Otherwise it plays once and holds its last pose. */
     public final boolean loops;
+
+    public boolean isHold() {
+        return ordinal() >= HOLD_SWORD.ordinal();
+    }
 
     FbaniAction(String label, boolean loops) {
         this.label = label;

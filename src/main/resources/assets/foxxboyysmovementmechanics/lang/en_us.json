@@ -233,5 +233,12 @@
   "foxxboyysmovementmechanics.configuration.presetKeybinds": "Use Preset Keybinds",
   "foxxboyysmovementmechanics.configuration.effects": "Effects",
   "foxxboyysmovementmechanics.configuration.effects.title": "Effects",
-  "foxxboyysmovementmechanics.configuration.slideParticlesEnabled": "Slide Particles"
+  "foxxboyysmovementmechanics.configuration.slideParticlesEnabled": "Slide Particles",
+  "foxxboyysmovementmechanics.configuration.slowMo": "Slow Motion",
+  "foxxboyysmovementmechanics.configuration.slowMoEnabled": "Slow Motion in Action",
+  "foxxboyysmovementmechanics.configuration.slowMoSpeed": "Slow Motion Speed",
+  "foxxboyysmovementmechanics.configuration.slowMoThreshold": "Action Needed",
+  "foxxboyysmovementmechanics.configuration.slowMoSeconds": "Slow Motion Length (seconds)",
+  "foxxboyysmovementmechanics.configuration.slowMoCooldownSeconds": "Slow Motion Cooldown (seconds)",
+  "foxxboyysmovementmechanics.configuration.crawlSpeed": "Crawl Speed"
 }

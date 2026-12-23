@@ -97,6 +97,7 @@ final class FbaniScreens {
     static class Actions extends Screen {
         private final Screen parent;
         private String error = "";
+        private int page;
 
         Actions(Screen parent) {
             super(Component.literal("Animation for each action"));
@@ -107,8 +108,12 @@ final class FbaniScreens {
         protected void init() {
             int w = Math.min(140, (width - 16) / 3);
             int left = (width - w * 3 - 8) / 2;
-            for (int i = 0; i < FbaniAction.ALL.length; i++) {
-                FbaniAction action = FbaniAction.ALL[i];
+            int rows = Math.max(1, (height - 62) / 21);
+            int perPage = rows * 3;
+            int pages = (FbaniAction.ALL.length + perPage - 1) / perPage;
+            page = Math.min(page, pages - 1);
+            for (int i = 0; i < perPage && page * perPage + i < FbaniAction.ALL.length; i++) {
+                FbaniAction action = FbaniAction.ALL[page * perPage + i];
                 String file = FbaniChoices.file(action);
                 String shown = file == null ? "Default"
                         : file.substring(0, file.length() - FbaniAnimation.EXTENSION.length())
@@ -122,6 +127,18 @@ final class FbaniScreens {
                                     rebuildWidgets();
                                 })))
                         .bounds(left + (i % 3) * (w + 4), 24 + (i / 3) * 21, w, 20).build());
+            }
+            if (pages > 1) {
+                Button previous = addRenderableWidget(Button.builder(Component.literal("<"), b -> {
+                    page--;
+                    rebuildWidgets();
+                }).bounds(width / 2 - 136, height - 24, 30, 20).build());
+                previous.active = page > 0;
+                Button next = addRenderableWidget(Button.builder(Component.literal(">"), b -> {
+                    page++;
+                    rebuildWidgets();
+                }).bounds(width / 2 + 106, height - 24, 30, 20).build());
+                next.active = page < pages - 1;
             }
             addRenderableWidget(Button.builder(Component.literal("All default"), b -> {
                 for (FbaniAction action : FbaniAction.ALL) {

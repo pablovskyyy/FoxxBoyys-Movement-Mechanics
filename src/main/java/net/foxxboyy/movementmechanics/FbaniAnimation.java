@@ -20,6 +20,7 @@ import java.util.List;
  *
  * "key" gives the time in ticks (20 a second). Each line under it is a part, three angles in
  * degrees (x y z) and a move in pixels (right up forward), both measured from the rest pose.
+ * The extra part "tool" is the held item, measured from its usual place in the hand.
  * A part that isn't listed is at rest. Values are interpolated linearly between keys, and angles
  * turn the short way round. A full spin needs keys less than 180 degrees apart.
  */
@@ -28,13 +29,69 @@ public final class FbaniAnimation {
     public static final String EXTENSION = ".fbani";
 
     /** Order matters: it is the order of the parts inside a pose array. */
-    public static final String[] PARTS = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg"};
+    public static final String[] PARTS = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "tool"};
     /** x, y, z angles, then right, up, forward. */
     public static final int CHANNELS = 6;
     public static final int POSE_SIZE = PARTS.length * CHANNELS;
     public static final int MAX_TICK = 40; // two seconds
     /** Furthest a part can move from its place along each axis, in pixels (16 = 1 block). */
     public static final float MAX_MOVE = 32.0F;
+
+    /**
+     * The held item. Its turn and move are measured from where it normally sits in the hand, so it
+     * follows the arm and these go on top. It turns about the grip.
+     */
+    public static final int TOOL = 6;
+
+    /** The limb on the other side, or -1 for the head, body and tool. */
+    public static int partner(int part) {
+        return part >= 2 && part < TOOL ? part ^ 1 : -1;
+    }
+
+    /** A channel's value as seen in a mirror: y and z turns and sideways moves flip. */
+    public static float mirrored(int channel, float value) {
+        return channel >= 1 && channel <= 3 && value != 0.0F ? -value : value;
+    }
+
+    /** Flips a whole pose left to right, in place. */
+    public static void mirror(float[] pose) {
+        for (int part = 0; part < PARTS.length; part++) {
+            int other = partner(part) < 0 ? part : partner(part);
+            if (other < part) {
+                continue; // done along with its partner
+            }
+            for (int c = 0; c < CHANNELS; c++) {
+                float mine = pose[part * CHANNELS + c];
+                float theirs = pose[other * CHANNELS + c];
+                pose[part * CHANNELS + c] = mirrored(c, theirs);
+                pose[other * CHANNELS + c] = mirrored(c, mine);
+            }
+        }
+    }
+
+    /**
+     * Which parts this animation does anything with, one bit each in PARTS order. Moving the body
+     * carries the head and arms along, so it counts for them too.
+     */
+    public int movedParts() {
+        int mask = 0;
+        for (Key key : keys) {
+            for (int i = 0; i < POSE_SIZE; i++) {
+                if (Math.round(key.pose[i] * 100.0F) != 0) {
+                    mask |= 1 << (i / CHANNELS);
+                }
+            }
+        }
+        for (int part = 0; part < PARTS.length; part++) {
+            if (sway[part] > 0.0F) {
+                mask |= 1 << part;
+            }
+        }
+        if ((mask & 0b10) != 0) {
+            mask |= 0b1101; // head and both arms
+        }
+        return mask;
+    }
 
     public static boolean isAngle(int index) {
         return index % CHANNELS < 3;
