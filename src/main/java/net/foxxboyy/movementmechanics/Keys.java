@@ -43,11 +43,6 @@ public class Keys {
             InputConstants.KEY_B,
             "key.categories.foxxboyysmovementmechanics");
 
-    static final KeyMapping STAB = new KeyMapping(
-            "key.foxxboyysmovementmechanics.stab",
-            InputConstants.KEY_F,
-            "key.categories.foxxboyysmovementmechanics");
-
     @EventBusSubscriber(modid = "foxxboyysmovementmechanics", bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
     public static final class Registration {
         @SubscribeEvent
@@ -56,7 +51,6 @@ public class Keys {
             event.register(COVER);
             event.register(PRONE);
             event.register(EMOTE);
-            event.register(STAB);
         }
     }
 
@@ -71,7 +65,7 @@ public class Keys {
         Minecraft mc = Minecraft.getInstance();
         boolean inWorld = mc.level != null && Config.SPEC.isLoaded() && ClientConfig.PRESET_KEYBINDS.get();
         boolean swap = inWorld && mc.player != null && SlideClient.isEnabled()
-                && !mc.player.getAbilities().flying;
+                && !mc.player.getAbilities().flying && Config.mode() != MovementMode.DEFAULT;
 
         String wanted = swap ? Config.mode().key + "-swapped" : OWN;
 

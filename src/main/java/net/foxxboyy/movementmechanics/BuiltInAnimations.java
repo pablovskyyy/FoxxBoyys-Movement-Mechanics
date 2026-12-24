@@ -2,13 +2,10 @@ package net.foxxboyy.movementmechanics;
 
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.UseAnim;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-import java.util.Map;
-import java.util.WeakHashMap;
 
 public final class BuiltInAnimations {
     public static final class Clip {
@@ -62,13 +59,10 @@ public final class BuiltInAnimations {
     public static final Clip CRAWL = crawl();
     public static final Clip CRAWL_FOURS = crawlFours();
     public static final Clip SLIDE = slide();
-    public static final Clip AXE_SWING = axeSwing();
 
     public static final Clip CLIMB = climb();
     public static final Clip EAT_RIGHT = eatRight();
     public static final Clip EAT_LEFT = eatLeft();
-
-    private static final Map<Player, Float> AXE_STARTS = new WeakHashMap<>();
 
     private BuiltInAnimations() {}
 
@@ -83,19 +77,6 @@ public final class BuiltInAnimations {
     public static float climbSeconds(Player player, float age) {
         double y = Mth.lerp((double) (age - player.tickCount), player.yo, player.getY());
         return (float) (y * 0.6);
-    }
-
-    public static float axeSwingTime(Player player, float age) {
-        Float start = AXE_STARTS.get(player);
-        float time = start == null ? -1 : (age - start) / 20.0F;
-        if (time < 0 || time > AXE_SWING.length()) {
-            time = -1;
-            if (player.swinging && player.getMainHandItem().getItem() instanceof AxeItem) {
-                AXE_STARTS.put(player, age);
-                time = 0;
-            }
-        }
-        return time;
     }
 
     private static Clip climb() {
@@ -921,85 +902,5 @@ public final class BuiltInAnimations {
                         {0F, -88.48F, 0F, 0F, 0.04F, 8.99F, -0.05F},
                         {0.125F, -89.19F, -0.68F, 3.46F, 0F, 8.99F, -0.35F},
                         {0.25F, -88.48F, 0F, 0F, 0.04F, 8.99F, -0.05F}});
-    }
-
-    private static Clip axeSwing() {
-        return new Clip(0.8F, false,
-
-                null,
-
-                null,
-
-                new float[][]{
-                        {0F, -1.23F, 0F, 0F, 0F, 0F, 0F},
-                        {0.4F, -107.1F, -13.76F, 7.54F, 3.12F, -1.02F, -1.25F},
-                        {0.4133F, -108F, -13.65F, 7.75F, 3.11F, -1.07F, -1.25F},
-                        {0.4267F, -110.38F, -13.35F, 8.3F, 3.09F, -1.21F, -1.25F},
-                        {0.44F, -113.8F, -12.88F, 9.08F, 3.05F, -1.42F, -1.25F},
-                        {0.4533F, -117.82F, -12.25F, 9.96F, 3.01F, -1.66F, -1.25F},
-                        {0.4667F, -122.01F, -11.54F, 10.81F, 2.97F, -1.91F, -1.26F},
-                        {0.48F, -125.93F, -10.82F, 11.58F, 2.93F, -2.15F, -1.26F},
-                        {0.4933F, -129.14F, -10.18F, 12.16F, 2.9F, -2.35F, -1.26F},
-                        {0.5067F, -131.26F, -9.75F, 12.53F, 2.87F, -2.48F, -1.27F},
-                        {0.52F, -131.86F, -9.63F, 12.63F, 2.87F, -2.51F, -1.27F},
-                        {0.5333F, -130.51F, -9.9F, 12.4F, 2.88F, -2.43F, -1.27F},
-                        {0.5467F, -126.78F, -10.66F, 11.74F, 2.92F, -2.2F, -1.26F},
-                        {0.56F, -120.22F, -11.85F, 10.45F, 2.99F, -1.8F, -1.26F},
-                        {0.5733F, -110.31F, -13.36F, 8.29F, 3.09F, -1.21F, -1.25F},
-                        {0.5867F, -96.5F, -14.78F, 4.91F, 3.23F, -0.39F, -1.24F},
-                        {0.6F, -78.34F, -15.4F, 0.15F, 3.41F, 0.68F, -1.22F},
-                        {0.6133F, -60.18F, -14.54F, -4.57F, 3.59F, 1.75F, -1.21F},
-                        {0.6267F, -46.42F, -12.95F, -7.85F, 3.73F, 2.57F, -1.2F},
-                        {0.64F, -36.55F, -11.35F, -9.93F, 3.83F, 3.17F, -1.19F},
-                        {0.6533F, -30.01F, -10.08F, -11.15F, 3.9F, 3.57F, -1.18F},
-                        {0.6667F, -26.29F, -9.3F, -11.77F, 3.94F, 3.8F, -1.18F},
-                        {0.68F, -24.95F, -9.01F, -11.99F, 3.95F, 3.88F, -1.18F},
-                        {0.6933F, -25.54F, -9.14F, -11.89F, 3.95F, 3.84F, -1.18F},
-                        {0.7067F, -27.65F, -9.59F, -11.55F, 3.92F, 3.71F, -1.18F},
-                        {0.72F, -30.87F, -10.26F, -11F, 3.89F, 3.52F, -1.18F},
-                        {0.7333F, -34.77F, -11.02F, -10.27F, 3.85F, 3.28F, -1.19F},
-                        {0.7467F, -38.93F, -11.77F, -9.45F, 3.81F, 3.02F, -1.19F},
-                        {0.76F, -42.94F, -12.43F, -8.62F, 3.77F, 2.78F, -1.19F},
-                        {0.7733F, -46.36F, -12.94F, -7.87F, 3.73F, 2.58F, -1.2F},
-                        {0.7867F, -48.73F, -13.28F, -7.33F, 3.71F, 2.43F, -1.2F},
-                        {0.8F, -49.62F, -13.39F, -7.12F, 3.7F, 2.38F, -1.2F}},
-
-                new float[][]{
-                        {0F, -0.95F, 0F, 0F, 0F, 0F, 0F},
-                        {0.4F, -109.82F, 23.55F, -2.22F, -2.58F, -0.38F, -1.88F},
-                        {0.4133F, -110.8F, 23.49F, -2.44F, -2.58F, -0.42F, -1.89F},
-                        {0.4267F, -113.42F, 23.36F, -3.01F, -2.59F, -0.53F, -1.92F},
-                        {0.44F, -117.18F, 23.11F, -3.82F, -2.61F, -0.69F, -1.97F},
-                        {0.4533F, -121.61F, 22.75F, -4.75F, -2.63F, -0.87F, -2.02F},
-                        {0.4667F, -126.22F, 22.32F, -5.68F, -2.64F, -1.06F, -2.08F},
-                        {0.48F, -130.54F, 21.84F, -6.53F, -2.66F, -1.24F, -2.14F},
-                        {0.4933F, -134.09F, 21.4F, -7.19F, -2.68F, -1.39F, -2.18F},
-                        {0.5067F, -136.42F, 21.09F, -7.6F, -2.69F, -1.49F, -2.21F},
-                        {0.52F, -137.07F, 21F, -7.72F, -2.69F, -1.51F, -2.22F},
-                        {0.5333F, -135.59F, 21.2F, -7.46F, -2.68F, -1.45F, -2.2F},
-                        {0.5467F, -131.49F, 21.72F, -6.7F, -2.67F, -1.28F, -2.15F},
-                        {0.56F, -124.25F, 22.51F, -5.29F, -2.64F, -0.98F, -2.06F},
-                        {0.5733F, -113.34F, 23.36F, -3F, -2.59F, -0.53F, -1.92F},
-                        {0.5867F, -98.22F, 23.85F, 0.38F, -2.53F, 0.09F, -1.74F},
-                        {0.6F, -78.5F, 23.24F, 4.77F, -2.45F, 0.9F, -1.49F},
-                        {0.6133F, -59.07F, 21.32F, 8.65F, -2.37F, 1.7F, -1.25F},
-                        {0.6267F, -44.49F, 19.09F, 11F, -2.31F, 2.32F, -1.07F},
-                        {0.64F, -34.07F, 17.17F, 12.28F, -2.27F, 2.77F, -0.93F},
-                        {0.6533F, -27.2F, 15.77F, 12.92F, -2.24F, 3.07F, -0.84F},
-                        {0.6667F, -23.3F, 14.94F, 13.2F, -2.22F, 3.25F, -0.79F},
-                        {0.68F, -21.89F, 14.64F, 13.29F, -2.22F, 3.31F, -0.77F},
-                        {0.6933F, -22.51F, 14.77F, 13.26F, -2.22F, 3.28F, -0.78F},
-                        {0.7067F, -24.72F, 15.24F, 13.11F, -2.23F, 3.18F, -0.81F},
-                        {0.72F, -28.1F, 15.96F, 12.85F, -2.24F, 3.04F, -0.85F},
-                        {0.7333F, -32.21F, 16.8F, 12.47F, -2.26F, 2.86F, -0.91F},
-                        {0.7467F, -36.59F, 17.66F, 12F, -2.28F, 2.66F, -0.96F},
-                        {0.76F, -40.82F, 18.44F, 11.49F, -2.3F, 2.48F, -1.02F},
-                        {0.7733F, -44.42F, 19.08F, 11.01F, -2.31F, 2.33F, -1.07F},
-                        {0.7867F, -46.92F, 19.51F, 10.66F, -2.32F, 2.22F, -1.1F},
-                        {0.8F, -47.86F, 19.66F, 10.5F, -2.33F, 2.18F, -1.11F}},
-
-                null,
-
-                null);
     }
 }

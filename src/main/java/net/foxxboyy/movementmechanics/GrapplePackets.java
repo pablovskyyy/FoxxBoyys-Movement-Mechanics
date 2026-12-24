@@ -123,12 +123,25 @@ public final class GrapplePackets {
                 GrappleRopePacket rope = new GrappleRopePacket(sender.getId(), true,
                         pkt.targetEntityId, pkt.anchorX, pkt.anchorY, pkt.anchorZ);
                 ACTIVE_ROPES.put(sender.getUUID(), rope);
+                wear(sender);
                 for (ServerPlayer player : sender.serverLevel().players()) {
                     if (player != sender) {
                         PacketDistributor.sendToPlayer(player, rope);
                     }
                 }
             });
+        }
+
+        /** Each shot costs the katana one durability. A bare-handed rope costs nothing. */
+        private static void wear(ServerPlayer player) {
+            if (GrappleSwordSwap.isSliceSword(player.getMainHandItem())) {
+                GrappleSwordSwap.restore(player);
+            }
+            if (player.getMainHandItem().getItem() instanceof ModItems.GrappleItem) {
+                player.getMainHandItem().hurtAndBreak(1, player, net.minecraft.world.entity.EquipmentSlot.MAINHAND);
+            } else if (player.getOffhandItem().getItem() instanceof ModItems.GrappleItem) {
+                player.getOffhandItem().hurtAndBreak(1, player, net.minecraft.world.entity.EquipmentSlot.OFFHAND);
+            }
         }
 
         private static GrappleRopePacket released(int playerId) {
@@ -232,6 +245,9 @@ public final class GrapplePackets {
             }
         }
 
+        // When each player last sliced each target, in game time
+        private static final Map<Entity, Map<UUID, Long>> SLICED = new java.util.WeakHashMap<>();
+
         public static void handle(GrappleSlicePacket pkt, IPayloadContext ctx) {
             ctx.enqueueWork(() -> {
                 if (!(ctx.player() instanceof ServerPlayer player)) {
@@ -268,8 +284,20 @@ public final class GrapplePackets {
 
                     ItemStack held = player.getMainHandItem();
                     boolean holdingSword = GrappleSwordSwap.isSliceSword(held);
-                    if (!holdingSword && !(held.getItem() instanceof ModItems.GrappleItem)) {
+                    boolean spiderKatana = Config.mode() == MovementMode.SPIDERMAN && held.is(ModItems.ATTACK_KATANA);
+                    if (!holdingSword && !spiderKatana && !(held.getItem() instanceof ModItems.GrappleItem)) {
                         return;
+                    }
+
+                    if (Config.SPEC.isLoaded()) {
+                        long now = level.getGameTime();
+                        Long last = SLICED.computeIfAbsent(target, t -> new java.util.HashMap<>()).get(player.getUUID());
+                        // Two ticks of slack, so uneven lag doesn't refuse a slice the client allowed
+                        long wait = Math.round(Config.GRAPPLE_SLICE_COOLDOWN_SECONDS.get() * 20.0) - 2;
+                        if (last != null && now - last < wait) {
+                            return;
+                        }
+                        SLICED.get(target).put(player.getUUID(), now);
                     }
 
                     double baseDamage = Config.SPEC.isLoaded() ? Config.GRAPPLE_SLICE_BASE_DAMAGE.get() : 10.0;

@@ -26,6 +26,10 @@ public class CoverClient {
     private static final double PEEK_SPEED = 0.15;
     private static final double EDGE_REACH = 0.7;
     private static final double PEEK_OUT = 0.12;
+    // How close to the end of tall cover, from the middle of the player, a side peek can start
+    private static final double TALL_PEEK_REACH = 0.45;
+    // Cosine of how far off a direction the player can look and still count as facing it (60 degrees)
+    private static final double PEEK_FACING = 0.5;
 
     private static int kind = MovementPackets.CoverPacket.NONE;
     private static boolean peeking = false;
@@ -88,7 +92,7 @@ public class CoverClient {
         boolean allowed = player.isAlive() && !player.isSpectator() && !player.isPassenger()
                 && !player.isInWater() && !player.getAbilities().flying && !player.isFallFlying()
                 && !GrappleClient.isHooked()
-                && Config.SPEC.isLoaded() && Config.mode() == MovementMode.REALISTIC;
+                && Config.SPEC.isLoaded() && Config.mode().realisticMoves();
 
         if (!active()) {
             if (pressed && allowed && player.onGround()) {
@@ -132,11 +136,12 @@ public class CoverClient {
         Vec3 velocity = Vec3.ZERO;
 
         if (kind == MovementPackets.CoverPacket.LOW) {
-            if (wantPeek && !peeking) {
+            boolean canPeek = wantPeek && (peeking || facing(player, Vec3.atLowerCornerOf(wall.getNormal())));
+            if (canPeek && !peeking) {
                 eyes = (int) Math.round((wallTop(player) + 0.2) * 100);
             }
             double height = Math.min(1.8, eyes / 100.0 + 0.15);
-            boolean up = wantPeek && player.level().noCollision(player,
+            boolean up = canPeek && player.level().noCollision(player,
                     player.getBoundingBox().setMaxY(player.getY() + height).deflate(0.01, 0, 0.01));
             setPeeking(player, up);
             if (!up) {
@@ -205,6 +210,13 @@ public class CoverClient {
     private static void startSidePeek(LocalPlayer player, Vec3 side) {
         double right = edge(player, side);
         double left = edge(player, side.scale(-1));
+        boolean atWall = facing(player, Vec3.atLowerCornerOf(wall.getNormal()));
+        if (right > TALL_PEEK_REACH || !atWall && !facing(player, side)) {
+            right = -1;
+        }
+        if (left > TALL_PEEK_REACH || !atWall && !facing(player, side.scale(-1))) {
+            left = -1;
+        }
         if (right < 0 && left < 0) {
             return;
         }
@@ -216,6 +228,11 @@ public class CoverClient {
         }
         peekTo = peekFrom.add(out);
         setPeeking(player, true);
+    }
+
+    /** Whether the player looks roughly this way. Looking up or down doesn't matter. */
+    private static boolean facing(LocalPlayer player, Vec3 direction) {
+        return Vec3.directionFromRotation(0.0F, player.getYRot()).dot(direction) >= PEEK_FACING;
     }
 
     private static double edge(LocalPlayer player, Vec3 dir) {

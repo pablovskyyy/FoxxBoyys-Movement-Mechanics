@@ -129,7 +129,7 @@ public class Config {
 
     public static MovementMode mode() {
         if (!SPEC.isLoaded()) {
-            return MovementMode.KARLSON;
+            return MovementMode.DEFAULT;
         }
 
         MovementMode synced = PlayerClasses.syncedMode();
@@ -217,6 +217,7 @@ public class Config {
     public static final DoubleSetting GRAPPLE_SLICE_BASE_DAMAGE;
     public static final DoubleSetting GRAPPLE_SLICE_DAMAGE_PER_SPEED;
     public static final DoubleSetting GRAPPLE_SLICE_MAX_DAMAGE;
+    public static final DoubleSetting GRAPPLE_SLICE_COOLDOWN_SECONDS;
     public static final ListSetting GRAPPLE_SNAP_BLOCKS;
     public static final DoubleSetting GRAPPLE_BLOCK_SNAP_RADIUS;
     public static final DoubleSetting GRAPPLE_BLOCK_PULL_SPEED;
@@ -290,7 +291,7 @@ public class Config {
 
         MOVEMENT_MODE = BUILDER
                 .comment("Which movement style everyone on the server uses. Each one has its own section below")
-                .defineEnum("movementMode", MovementMode.KARLSON);
+                .defineEnum("movementMode", MovementMode.DEFAULT);
 
         TEAM_FORTRESS_GRAPPLE = BUILDER
                 .comment("Allow the katana grapple in the Team Fortress 2 preset, for every class")
@@ -705,6 +706,10 @@ public class Config {
         GRAPPLE_SLICE_MAX_DAMAGE = dbl("grappleSliceMaxDamage",
                 "Maximum damage dealt by a grapple-katana slice",
                 1.0, 500.0, 50.0);
+
+        GRAPPLE_SLICE_COOLDOWN_SECONDS = dbl("grappleSliceCooldownSeconds",
+                "Seconds before the same mob or player can be sliced again by the same player. 0 = off",
+                0.0, 60.0, 2.0);
 
         BUILDER.push("blocks");
         GRAPPLE_SNAP_BLOCKS = new ListSetting(BUILDER

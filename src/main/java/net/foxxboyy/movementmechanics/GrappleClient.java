@@ -181,7 +181,25 @@ public class GrappleClient {
     }
 
     public static boolean holdingHook(Player player) {
-        return player != null && (isHookKind(player.getMainHandItem()) || hookInOffhand(player));
+        return player != null && (isHookKind(player.getMainHandItem()) || hookInOffhand(player) || bareHanded(player));
+    }
+
+    /** In the Spider-Man preset an empty off hand shoots the rope too, whatever the main hand holds. */
+    private static boolean bareHanded(Player player) {
+        return Config.SPEC.isLoaded() && Config.mode() == MovementMode.SPIDERMAN
+                && !isHookKind(player.getMainHandItem()) && player.getOffhandItem().isEmpty();
+    }
+
+    /** In the Spider-Man preset the katana is the sword, not the grapple, and it can still slice. */
+    static boolean spiderKatana(Player player) {
+        return Config.SPEC.isLoaded() && Config.mode() == MovementMode.SPIDERMAN
+                && player.getMainHandItem().is(ModItems.ATTACK_KATANA);
+    }
+
+    /** Whether a use click belongs to the block or mob in reach, not to a bare-handed rope. */
+    private static boolean reaching(Minecraft mc, LocalPlayer player) {
+        return bareHanded(player) && mc.hitResult != null
+                && mc.hitResult.getType() != net.minecraft.world.phys.HitResult.Type.MISS;
     }
 
     /** The off hand hook grapples but never slices. A hook in the main hand comes first. */
@@ -192,7 +210,7 @@ public class GrappleClient {
 
     public static HumanoidArm ropeArm(Player player) {
         // A gun keeps the main hand, so the other one holds the rope
-        return hookInOffhand(player) || GunCompat.holdingGun(player)
+        return hookInOffhand(player) || bareHanded(player) || GunCompat.holdingGun(player)
                 ? player.getMainArm().getOpposite() : player.getMainArm();
     }
 
@@ -250,9 +268,17 @@ public class GrappleClient {
         return look.dot(toTarget.scale(1.0 / Math.sqrt(lenSq))) >= SLICE_MIN_LOOK_DOT;
     }
 
+    private static final Map<Entity, Long> LAST_SLICED = new java.util.WeakHashMap<>();
+
+    private static boolean coolingDown(Entity target) {
+        Long last = LAST_SLICED.get(target);
+        return last != null && target.level().getGameTime() - last
+                < Math.round(Config.GRAPPLE_SLICE_COOLDOWN_SECONDS.get() * 20.0);
+    }
+
     public static boolean canSlice(LocalPlayer player, Entity target) {
         if (player == null || target == null || !target.isAlive() || !configLoaded()
-                || GrappleStyle.current() != GrappleStyle.KATANA || hookInOffhand(player)) {
+                || GrappleStyle.current() != GrappleStyle.KATANA || !isHookKind(player.getMainHandItem()) && !spiderKatana(player) || coolingDown(target)) {
             return false;
         }
         if (center(player).distanceToSqr(entityAnchor(target)) > GRAPPLE_SLICE_MAX_DISTANCE * GRAPPLE_SLICE_MAX_DISTANCE) {
@@ -270,7 +296,10 @@ public class GrappleClient {
         LocalPlayer player = Minecraft.getInstance().player;
         // With the hook in the off hand, the main hand's item keeps its own use
         if (player != null && holdingHook(player)
-                && (!hookInOffhand(player) || event.getHand() == InteractionHand.OFF_HAND)) {
+                // Bare-handed, the click is only taken when there is something to shoot at
+                && (!bareHanded(player) || hooked || pendingHook
+                        || preview != null && !reaching(Minecraft.getInstance(), player))
+                && (!hookInOffhand(player) && !bareHanded(player) || event.getHand() == InteractionHand.OFF_HAND)) {
             event.setCanceled(true);
             event.setSwingHand(false);
         }
@@ -290,7 +319,10 @@ public class GrappleClient {
             return;
         }
 
-        if (!GrappleSwordSwap.isSliceSword(held) || !configLoaded() || !Config.GRAPPLE_ENABLED.get()) {
+        // Spider-Man's katana only takes the click when it can slice; otherwise it's a normal attack
+        boolean slicing = configLoaded() && spiderKatana(player) && hooked && hookedEntity != null
+                && canSlice(player, hookedEntity);
+        if (!slicing && (!GrappleSwordSwap.isSliceSword(held) || !configLoaded() || !Config.GRAPPLE_ENABLED.get())) {
             return;
         }
         event.setCanceled(true);
@@ -317,6 +349,7 @@ public class GrappleClient {
         player.swing(InteractionHand.MAIN_HAND);
         swapCooldownTicks = SWAP_REQUEST_COOLDOWN_TICKS;
 
+        LAST_SLICED.put(target, target.level().getGameTime());
         GrapplePackets.GrappleSlicePacket.send(target.getId(), speed);
         release(player);
     }
@@ -401,7 +434,7 @@ public class GrappleClient {
                         triggerSlice(player, hookedEntity);
                     } else {
                         outOfRangeTicks = 0;
-                        if (!holdingSword) {
+                        if (!holdingSword && !spiderKatana(player)) {
                             requestSwap(player, true);
                         }
                     }
@@ -418,7 +451,8 @@ public class GrappleClient {
                 attach(player, pendingTarget);
             }
         } else {
-            boolean fire = useDown && !previousUseDown && preview != null && refireTicks == 0;
+            boolean fire = useDown && !previousUseDown && preview != null && refireTicks == 0
+                    && !reaching(mc, player);
             if (fire && tapToFire) {
                 if (charges > 0) {
                     charges--;
@@ -477,7 +511,15 @@ public class GrappleClient {
             eye = eye.subtract(drawn.subtract(SableCompat.toWorld(level, hit.getLocation())));
         }
 
-        preview = findTarget(player, eye, look);
+        Target found = findTarget(player, eye, look);
+        preview = found != null && inFront(player, found) ? found : null;
+    }
+
+    /** Aim assist, the third person camera and turning mid-shot must not send the rope backwards. */
+    private static boolean inFront(LocalPlayer player, Target target) {
+        Vec3 point = target.isEntity() ? entityAnchor(target.entity())
+                : SableCompat.toWorld(player.level(), target.point());
+        return point.subtract(player.getEyePosition()).dot(player.getViewVector(1.0F)) > 0.0;
     }
 
     private static Target mark = null;
@@ -527,7 +569,7 @@ public class GrappleClient {
     private static Field mainHandItemField;
     private static boolean swapAnimationFixBroken = false;
 
-    private static boolean isHookKind(ItemStack stack) {
+    static boolean isHookKind(ItemStack stack) {
         return stack.getItem() instanceof ModItems.GrappleItem || GrappleSwordSwap.isSliceSword(stack);
     }
 
@@ -623,6 +665,9 @@ public class GrappleClient {
         Vec3 eye = player.getEyePosition();
         if (SableCompat.isOrphaned(player.level(), point)
                 || SableCompat.toWorld(player.level(), point).distanceToSqr(eye) > maxRange * maxRange) {
+            return false;
+        }
+        if (!inFront(player, target)) {
             return false;
         }
         if (target.isEntity() && (!canTargetEntity(player, target.entity()) || target.entity().isRemoved())) {
@@ -1700,13 +1745,30 @@ public class GrappleClient {
         float yaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot) * Mth.DEG_TO_RAD;
         double side = ropeArm(player) == HumanoidArm.LEFT ? -0.31 : 0.31;
         double height = player.isCrouching() ? 1.1 : 1.3;
-        float pitch = SlideAnimation.bodyPitch(player);
-        double up = (height - 0.7) * Mth.cos(pitch);
-        double forward = (height - 0.7) * Mth.sin(pitch);
+        // Gliding, vanilla turns the whole model around the feet instead of the hips
+        float glide = glideAmount(player, partial);
+        double pivot = 0.7 * (1.0 - glide);
+        float pitch = SlideAnimation.bodyPitch(player) + glideTilt(player, partial);
+        double up = (height - pivot) * Mth.cos(pitch);
+        double forward = (height - pivot) * Mth.sin(pitch);
         return player.getPosition(partial).add(
                 -Mth.cos(yaw) * side - Mth.sin(yaw) * forward,
-                0.7 + up,
+                pivot + up,
                 -Mth.sin(yaw) * side + Mth.cos(yaw) * forward);
+    }
+
+    /** How far into the elytra pose the model is, from 0 to 1, as vanilla's renderer eases it. */
+    private static float glideAmount(Player player, float partial) {
+        if (!player.isFallFlying()) {
+            return 0.0F;
+        }
+        float ticks = player.getFallFlyingTicks() + partial;
+        return Mth.clamp(ticks * ticks / 100.0F, 0.0F, 1.0F);
+    }
+
+    /** How far the elytra pose tips the model forward, in radians. */
+    public static float glideTilt(Player player, float partial) {
+        return glideAmount(player, partial) * (90.0F + player.getViewXRot(partial)) * Mth.DEG_TO_RAD;
     }
 
     private static Vec3 ropeHand(Player player, float partial, Vec3 end) {

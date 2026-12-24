@@ -115,6 +115,14 @@ public class ModeServer {
     }
 
     @SubscribeEvent
+    public static void onFall(net.neoforged.neoforge.event.entity.living.LivingFallEvent event) {
+        if (event.getEntity() instanceof ServerPlayer && Config.SPEC.isLoaded()
+                && Config.mode() == MovementMode.SPIDERMAN) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         PRONE.remove(event.getEntity().getUUID());
         DISABLED.remove(event.getEntity().getUUID());

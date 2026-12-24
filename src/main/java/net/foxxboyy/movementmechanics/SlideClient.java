@@ -58,7 +58,6 @@ public class SlideClient {
 
     private static boolean enabled = true;
     private static boolean enabledInitialised = false;
-    private static boolean toldDisabled = false;
 
     private static boolean sliding = false;
     private static boolean slidingFromVault = false;
@@ -202,17 +201,6 @@ public class SlideClient {
 
         if (CoverClient.active()) {
             return;
-        }
-
-        if (!enabled && !toldDisabled) {
-            toldDisabled = true;
-            player.displayClientMessage(
-                    Component.translatable("message.foxxboyysmovementmechanics.disabled")
-                            .append(" [")
-                            .append(Keys.TOGGLE.getTranslatedKeyMessage())
-                            .append("]"),
-                    false
-            );
         }
 
         boolean jumpDown = mc.screen == null && mc.options.keyJump.isDown();
@@ -470,7 +458,7 @@ public class SlideClient {
         }
 
         // Point Blank is closed source, so sprinting just stops while its trigger or sights are held
-        boolean pointBlankBusy = Config.mode() == MovementMode.KARLSON && mc.screen == null
+        boolean pointBlankBusy = Config.mode().karlsonLike() && mc.screen == null
                 && (mc.options.keyAttack.isDown() || mc.options.keyUse.isDown())
                 && GunCompat.isPointBlankGun(player.getMainHandItem());
         if (pointBlankBusy) {
@@ -1119,7 +1107,6 @@ public class SlideClient {
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         enabled = true;
         enabledInitialised = false;
-        toldDisabled = false;
         sliding = false;
         slidingFromVault = false;
         airborne = false;

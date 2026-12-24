@@ -71,6 +71,7 @@ public class SlideAnimation {
         float airTime;
         float dive;
         float rollTime = -1.0F;
+        float rollRate = 1.0F;
         float rollFrom;
         float rollDropFrom;
         float fall;
@@ -136,7 +137,7 @@ public class SlideAnimation {
         boolean hooked = player == Minecraft.getInstance().player
                 ? GrappleClient.isHooked()
                 : GrappleClient.isRemotePlayerHooked(player.getId());
-        boolean onRope = hooked && !player.onGround() && !isSliding(player) && side == 0;
+        boolean onRope = hooked && !player.onGround() && !isSliding(player) && side == 0 && !player.isFallFlying();
         state.swingProgress = Mth.clamp(
                 state.swingProgress + (onRope ? seconds : -seconds) / IN_SECONDS, 0.0F, 1.0F);
 
@@ -206,7 +207,27 @@ public class SlideAnimation {
     private static final float DIVE_IN_SECONDS = 0.1F;
     private static final float ROLL_SECONDS = 0.5F;
     private static final float ROLL_MIN_DIVE = 0.35F;
-    private static final float ROLL_LIFT = 0.65F;
+    // Ground speed, in blocks per tick, at which a somersault takes ROLL_SECONDS
+    private static final float ROLL_SPEED = 0.4F;
+    // Landing slower than this (blocks per tick) goes into the slide with no somersault
+    private static final float ROLL_MIN_SPEED = 0.3F;
+    private static final float ROLL_MIN_RATE = 0.6F;
+    private static final float ROLL_MAX_RATE = 2.0F;
+    // Height on the model that a tucked body turns around
+    private static final float ROLL_PIVOT = 1.0F;
+    // Outline of the tucked body around that point, as {up, forward}
+    private static final float[][] ROLL_OUTLINE = {
+            {0.75F, 0.25F}, {0.75F, -0.25F}, {-0.3F, -0.2F}, {-0.25F, 0.65F}, {0.1F, 0.6F}};
+
+    /** How high the pivot has to be for the turned body to just touch the ground. */
+    private static float rollContact(float degrees) {
+        float a = degrees * Mth.DEG_TO_RAD;
+        float height = 0.0F;
+        for (float[] point : ROLL_OUTLINE) {
+            height = Math.max(height, point[1] * Mth.sin(a) - point[0] * Mth.cos(a));
+        }
+        return height;
+    }
 
     private static void updateDive(Player player, State state, float seconds, boolean interrupted) {
         if (seconds > 0.25F) {
@@ -222,17 +243,19 @@ public class SlideAnimation {
             return;
         }
         boolean sliding = isSliding(player);
+        float speed = (float) Math.hypot(player.getX() - player.xo, player.getZ() - player.zo);
 
         if (state.rollTime < 0.0F && sliding && player.onGround() && state.dive >= ROLL_MIN_DIVE
-                && somersaultsAllowed()) {
+                && speed >= ROLL_MIN_SPEED && somersaultsAllowed()) {
             state.rollFrom = leanDegrees(player, state, blendOf(state, true));
             state.rollDropFrom = slideDrop(player) * blendOf(state, true) * (1.0F - smooth(state.dive));
+            state.rollRate = Mth.clamp(speed / ROLL_SPEED, ROLL_MIN_RATE, ROLL_MAX_RATE);
             state.rollTime = 0.0F;
             state.dive = 0.0F;
         }
 
         if (state.rollTime >= 0.0F) {
-            state.rollTime += seconds / ROLL_SECONDS;
+            state.rollTime += seconds * state.rollRate / ROLL_SECONDS;
             if (state.rollTime >= 1.0F) {
                 state.rollTime = -1.0F;
             }
@@ -268,6 +291,11 @@ public class SlideAnimation {
 
     public static float diveBlend(Player player) {
         return smooth(update(player).dive);
+    }
+
+    /** How far into the somersault, in seconds of one at the usual speed. */
+    public static float rollSeconds(Player player) {
+        return Math.max(0.0F, update(player).rollTime) * ROLL_SECONDS;
     }
 
     public static float rollTuck(Player player) {
@@ -456,6 +484,13 @@ public class SlideAnimation {
             state.flipTime = -1.0F;
             state.wasOnRope = false;
         }
+        // Gliding keeps the elytra's own pose: the rope neither tips the body nor flips it
+        boolean gliding = player.isFallFlying();
+        if (gliding) {
+            onRope = false;
+            state.wasOnRope = false;
+            state.pitchRate = 0.0F;
+        }
         if (state.wasOnRope && !hooked && !player.onGround() && state.pitchRate < -FLIP_MIN_RATE) {
             state.flipFrom = state.pitch;
             state.flipTime = 0.0F;
@@ -464,7 +499,7 @@ public class SlideAnimation {
 
         if (state.flipTime >= 0.0F) {
             state.flipTime += seconds / FLIP_SECONDS;
-            boolean cancelled = hooked || player.onGround() || player.isInWater() || isSliding(player);
+            boolean cancelled = gliding || hooked || player.onGround() || player.isInWater() || isSliding(player);
             if (cancelled || state.flipTime >= 1.0F) {
                 state.pitch = cancelled ? Mth.wrapDegrees(flipPitch(state) * Mth.RAD_TO_DEG) * Mth.DEG_TO_RAD : 0.0F;
                 state.flipTime = -1.0F;
@@ -528,7 +563,7 @@ public class SlideAnimation {
     }
 
     public static boolean holdingKatana(Player player) {
-        return GrappleClient.holdingHook(player) && !GrappleClient.hookInOffhand(player);
+        return GrappleClient.isHookKind(player.getMainHandItem()) || GrappleClient.spiderKatana(player);
     }
 
     private static final float RUN_BLEND_SECONDS = 0.15F;
@@ -688,20 +723,26 @@ public class SlideAnimation {
             float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
             float angle = leanDegrees(player, state, blend);
             float drop = slideDrop(player) * blend * (1.0F - smooth(state.dive));
-            float lift = 0.0F;
+            float pivot = HIP_HEIGHT;
+            float height = HIP_HEIGHT - drop;
             if (rolling) {
                 float t = smooth(state.rollTime);
 
                 angle = Mth.lerp(t, state.rollFrom, 360.0F - slideLean(player) * blend);
                 drop = Mth.lerp(t, state.rollDropFrom, slideDrop(player) * blend);
-                lift = Mth.sin(state.rollTime * Mth.PI) * ROLL_LIFT;
+                float tuck = rollTuck(player);
+                pivot = Mth.lerp(tuck, HIP_HEIGHT, ROLL_PIVOT);
+                height = Mth.lerp(tuck, HIP_HEIGHT - drop, rollContact(angle));
             }
 
-            event.getPoseStack().translate(0.0F, HIP_HEIGHT - drop + lift, 0.0F);
+            if (!rolling) {
+                height = HIP_HEIGHT - drop;
+            }
+            event.getPoseStack().translate(0.0F, height, 0.0F);
             event.getPoseStack().mulPose(Axis.YP.rotationDegrees(-yaw));
             event.getPoseStack().mulPose(Axis.XP.rotationDegrees(angle));
             event.getPoseStack().mulPose(Axis.YP.rotationDegrees(yaw));
-            event.getPoseStack().translate(0.0F, -HIP_HEIGHT, 0.0F);
+            event.getPoseStack().translate(0.0F, -pivot, 0.0F);
         }
     }
 

@@ -399,7 +399,7 @@ public final class MovementPackets {
                 if (context.player() instanceof ServerPlayer player) {
                     boolean realistic;
                     try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
-                        realistic = Config.mode() == MovementMode.REALISTIC;
+                        realistic = Config.mode().realisticMoves();
                     }
                     CoverPacket state = new CoverPacket(player.getId(),
                             realistic ? Math.max(NONE, Math.min(TALL, packet.kind)) : NONE,

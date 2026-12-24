@@ -17,7 +17,6 @@
   "foxxboyysmovementmechanics.configuration.allowPlayerToggle": "Allow Players To Toggle",
   "foxxboyysmovementmechanics.configuration.playerWeight": "Player Weight On Ships",
   "foxxboyysmovementmechanics.configuration.teamFortressGrapple": "Katana Grapple In Team Fortress 2",
-  "message.foxxboyysmovementmechanics.disabled": "Movement mechanics are off. Toggle key:",
   "key.foxxboyysmovementmechanics.cover": "Take Cover",
   "foxxboyysmovementmechanics.grapple.recharging": "Grapple recharging",
   "foxxboyysmovementmechanics.configuration.autoSprint": "Auto Sprint",
@@ -240,5 +239,12 @@
   "foxxboyysmovementmechanics.configuration.slowMoThreshold": "Action Needed",
   "foxxboyysmovementmechanics.configuration.slowMoSeconds": "Slow Motion Length (seconds)",
   "foxxboyysmovementmechanics.configuration.slowMoCooldownSeconds": "Slow Motion Cooldown (seconds)",
-  "foxxboyysmovementmechanics.configuration.crawlSpeed": "Crawl Speed"
+  "foxxboyysmovementmechanics.configuration.crawlSpeed": "Crawl Speed",
+  "key.foxxboyysmovementmechanics.emote": "Emote Wheel",
+  "foxxboyysmovementmechanics.configuration.default": "Default",
+  "foxxboyysmovementmechanics.configuration.default.title": "Default",
+  "foxxboyysmovementmechanics.configuration.spiderman": "Spider-Man",
+  "foxxboyysmovementmechanics.configuration.spiderman.title": "Spider-Man",
+  "foxxboyysmovementmechanics.configuration.slowMo.title": "Slow Motion",
+  "foxxboyysmovementmechanics.configuration.grappleSliceCooldownSeconds": "Katana Slice Cooldown (seconds)"
 }

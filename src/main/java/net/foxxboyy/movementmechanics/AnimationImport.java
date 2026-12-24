@@ -161,7 +161,7 @@ final class AnimationImport {
         Source source = new Source();
         int end = emote.get("endTick").getAsInt();
         source.wraps = emote.has("isLoop") && emote.get("isLoop").getAsBoolean() && emote.has("returnTick");
-        // A loop keeps only the part that repeats; anything else plays up to where it starts fading out
+        // A loop plays its lead-in, then repeats from returnTick; anything else plays up to where it starts fading out
         source.start = source.wraps ? Math.max(0, Math.min(end, emote.get("returnTick").getAsInt())) : 0;
         source.end = source.wraps ? end + 1 : end;
         boolean degrees = !emote.has("degrees") || emote.get("degrees").getAsBoolean();
@@ -423,17 +423,21 @@ final class AnimationImport {
      * playback speed lowered, so it still lasts as long.
      */
     private static FbaniAnimation bake(Source source) {
-        float length = Math.max(0, source.end - source.start);
+        // Baked from the very beginning, so a loop's lead-in is kept
+        float length = Math.max(0, source.end);
         int ticks = (int) Math.min(FbaniAnimation.MAX_TICK, Math.ceil(length));
         FbaniAnimation animation = new FbaniAnimation();
         if (ticks > 0) {
             animation.speed = Math.max(FbaniAnimation.MIN_SPEED, Math.min(FbaniAnimation.MAX_SPEED, ticks / length));
         }
+        int back = source.wraps && ticks > 0
+                ? Math.max(0, Math.min(ticks - 1, Math.round(source.start * ticks / length))) : 0;
+        animation.loopFrom = back;
         float[][] poses = new float[ticks + 1][];
         for (int tick = 0; tick <= ticks; tick++) {
-            float time = ticks == 0 ? source.start : source.start + length * tick / ticks;
+            float time = ticks == 0 ? source.start : length * tick / ticks;
             if (source.wraps && tick == ticks) {
-                time = source.start; // a loop ends where it began
+                time = length * back / ticks; // a loop ends where it began repeating
             }
             poses[tick] = pose(source, time, tick == 0 ? null : poses[tick - 1]);
         }
@@ -441,7 +445,7 @@ final class AnimationImport {
         int kept = 0;
         put(animation, 0, poses[0]);
         for (int tick = 1; tick <= ticks; tick++) {
-            if (tick == ticks || !straight(poses, kept, tick + 1)) {
+            if (tick == ticks || tick == back || !straight(poses, kept, tick + 1)) {
                 put(animation, tick, poses[tick]);
                 kept = tick;
             }
@@ -582,11 +586,6 @@ final class AnimationImport {
         float afterTime = after == null ? 0 : after.time;
         float loop = source.end - source.start;
 
-        if (source.wraps && (before == null || before.time < source.start) && time >= source.start
-                && track.get(track.size() - 1).time >= source.start) {
-            before = track.get(track.size() - 1); // arriving from the end of the last time round
-            beforeTime = before.time - loop;
-        }
         if (source.wraps && after == null) {
             for (Point point : track) {
                 if (point.time >= source.start) {

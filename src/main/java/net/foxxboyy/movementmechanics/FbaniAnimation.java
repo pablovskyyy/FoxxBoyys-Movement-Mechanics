@@ -18,7 +18,7 @@ public final class FbaniAnimation {
     private static final String[] SHORT_PARTS = {"h", "b", "ra", "la", "rl", "ll", "t"};
     public static final int CHANNELS = 6;
     public static final int POSE_SIZE = PARTS.length * CHANNELS;
-    public static final int MAX_TICK = 40;
+    public static final int MAX_TICK = 128;
 
     public static final float MAX_MOVE = 32.0F;
 
@@ -109,6 +109,33 @@ public final class FbaniAnimation {
     public static final float MAX_SPEED = 4.0F;
 
     public boolean ownLean;
+
+    /** Looping points as set: it plays from 0, then repeats between them. An end of -1 is the last key. */
+    public int loopFrom = 0;
+    public int loopTo = -1;
+
+    public int loopEnd() {
+        return loopTo > 0 && loopTo < lastTick() ? loopTo : lastTick();
+    }
+
+    public int loopStart() {
+        return loopFrom < loopEnd() ? loopFrom : 0;
+    }
+
+    /** Where the animation is after playing this long: the lead-in once, then round the loop. */
+    public float looped(double ticks) {
+        return ticks >= 0 && ticks < loopEnd() ? (float) ticks : cycled(ticks - loopStart());
+    }
+
+    /** The same without the lead-in, for movements that can run backwards. */
+    public float cycled(double ticks) {
+        int start = loopStart();
+        double span = loopEnd() - start;
+        if (span <= 0) {
+            return 0.0F;
+        }
+        return (float) (start + (ticks % span + span) % span);
+    }
 
     public List<Key> keys() {
         return keys;
@@ -256,6 +283,41 @@ public final class FbaniAnimation {
         return true;
     }
 
+    /** Moves the chosen keys (tick to parts) together, only if every one of them has a free place to land. */
+    public boolean shift(java.util.Map<Integer, Integer> chosen, int by, int end) {
+        for (var entry : chosen.entrySet()) {
+            int to = entry.getKey() + by;
+            // A key in the way is fine if it is moving too
+            if (to < 0 || to > end || (keyed(to, entry.getValue()) & ~chosen.getOrDefault(to, 0)) != 0) {
+                return false;
+            }
+        }
+        java.util.Map<Integer, float[]> held = new java.util.HashMap<>();
+        for (int tick : chosen.keySet()) {
+            held.put(tick, keys.get(find(tick)).pose.clone());
+        }
+        for (var entry : chosen.entrySet()) {
+            Key key = keys.get(find(entry.getKey()));
+            key.parts &= ~entry.getValue();
+            for (int part = 0; part < PARTS.length; part++) {
+                if ((entry.getValue() & 1 << part) != 0) {
+                    java.util.Arrays.fill(key.pose, part * CHANNELS, (part + 1) * CHANNELS, 0.0F);
+                }
+            }
+        }
+        for (var entry : chosen.entrySet()) {
+            Key target = keyAt(entry.getKey() + by, entry.getValue());
+            for (int part = 0; part < PARTS.length; part++) {
+                if ((entry.getValue() & 1 << part) != 0) {
+                    System.arraycopy(held.get(entry.getKey()), part * CHANNELS, target.pose, part * CHANNELS,
+                            CHANNELS);
+                }
+            }
+        }
+        keys.removeIf(key -> key.parts == 0);
+        return true;
+    }
+
     /**
      * Files without layers key every part at every tick. Parts that never leave rest are taken off,
      * which plays the same and leaves their rows empty in the editor.
@@ -284,6 +346,8 @@ public final class FbaniAnimation {
         System.arraycopy(sway, 0, copy.sway, 0, sway.length);
         copy.speed = speed;
         copy.ownLean = ownLean;
+        copy.loopFrom = loopFrom;
+        copy.loopTo = loopTo;
         copy.keys.ensureCapacity(keys.size());
         for (Key key : keys) {
             copy.keys.add(new Key(key.tick, key.pose.clone(), key.parts));
@@ -298,6 +362,9 @@ public final class FbaniAnimation {
         }
         if (ownLean) {
             out.append("lo\n");
+        }
+        if (loopFrom > 0 || loopTo > 0) {
+            out.append("lp ").append(loopFrom).append(' ').append(loopTo).append('\n');
         }
         for (int part = 0; part < PARTS.length; part++) {
             if (sway[part] > 0.0F) {
@@ -383,6 +450,11 @@ public final class FbaniAnimation {
                 if (words.length == 1 && words[0].equals("lo")
                         || words.length == 2 && words[0].equals("lean") && words[1].equals("off")) {
                     animation.ownLean = true;
+                    continue;
+                }
+                if (words.length == 3 && words[0].equals("lp")) {
+                    animation.loopFrom = Math.max(0, Math.min(MAX_TICK, Integer.parseInt(words[1])));
+                    animation.loopTo = Math.max(-1, Math.min(MAX_TICK, Integer.parseInt(words[2])));
                     continue;
                 }
                 if (words.length == 2 && (words[0].equals("s") || words[0].equals("speed"))) {

@@ -26,7 +26,7 @@ public final class GunCompat {
 
     /** In Karlson mode running never holds a gun's fire back. */
     public static boolean runAndGun(LivingEntity shooter) {
-        return shooter instanceof Player && Config.mode() == MovementMode.KARLSON;
+        return shooter instanceof Player && Config.mode().karlsonLike();
     }
 
     private static boolean isGunClass(Class<?> type) {

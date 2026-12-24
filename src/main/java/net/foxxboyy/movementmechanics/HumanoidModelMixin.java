@@ -122,7 +122,13 @@ public class HumanoidModelMixin {
         flipPose(player);
         aimAtRope(player, mainArm, age);
         if (SlideAnimation.holdingKatana(player)) {
-            slashPose(player, mainArm, offArm, mirror, age);
+            // The katana is in the main hand, even when the other arm holds the rope
+            boolean rightKatana = player.getMainArm() == HumanoidArm.RIGHT;
+            slashPose(player, rightKatana ? rightArm : leftArm, rightKatana ? leftArm : rightArm,
+                    rightKatana ? 1.0F : -1.0F, age);
+            if (rightKatana != rightHanded) {
+                aimAtRope(player, mainArm, age);
+            }
         }
         flopPose(player);
     }
@@ -233,11 +239,6 @@ public class HumanoidModelMixin {
             eating.xRot = angles.x;
             eating.yRot = angles.y;
             eating.zRot = angles.z;
-        }
-
-        float axe = BuiltInAnimations.axeSwingTime(player, age);
-        if (axe >= 0.0F && SlideAnimation.blend(player) < 0.5F) {
-            play(BuiltInAnimations.AXE_SWING, axe, 1.0F, false, look);
         }
     }
 
@@ -691,7 +692,8 @@ public class HumanoidModelMixin {
             return;
         }
         Vec3 dir = end.subtract(GrappleClient.shoulder(player, partial)).normalize();
-        pointArm(player, arm, dir, partial, SlideAnimation.bodyPitch(player), true);
+        pointArm(player, arm, dir, partial,
+                SlideAnimation.bodyPitch(player) + GrappleClient.glideTilt(player, partial), true);
     }
 
     /** Points an arm along a world direction, allowing for the body's turn and tilt. */
@@ -761,7 +763,9 @@ public class HumanoidModelMixin {
         if (wall <= 0.0F) {
             return;
         }
-        float stride = Mth.sin(age * 0.9F);
+        // Strides keep pace with the speed along the wall, as the run does on the ground
+        double pace = net.foxxboyy.movementmechanics.FbaniPlayback.groundTicks(player, age, true);
+        float stride = (float) Math.sin(pace * 0.9);
         boolean wallOnRight = SlideAnimation.wallSide(player) > 0;
 
         pose(rightLeg, wall, stride * 1.1F, 0.0F, wallOnRight ? 0.2F : 0.0F);
@@ -900,9 +904,6 @@ public class HumanoidModelMixin {
         state |= cover != null && cover.peeking() ? 1 << 17 : 0;
         state |= net.foxxboyy.movementmechanics.MovementPackets.VaultPacket.of(player) != null ? 1 << 18 : 0;
 
-        net.foxxboyy.movementmechanics.FbaniAction held =
-                net.foxxboyy.movementmechanics.HeldAnimations.action(player.getMainHandItem());
-        state |= held == null ? 0 : held.ordinal() << 19;
         // So starting and cancelling an emote fade like any other change of pose
         state |= net.foxxboyy.movementmechanics.EmotePacket.playing(player.getUUID()) != null ? 1 << 30 : 0;
         return state;

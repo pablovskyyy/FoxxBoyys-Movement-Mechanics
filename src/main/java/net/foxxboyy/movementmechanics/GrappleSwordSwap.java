@@ -3,7 +3,6 @@ package net.foxxboyy.movementmechanics;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -51,18 +50,19 @@ public final class GrappleSwordSwap {
         ItemStack held = player.getMainHandItem();
         if (!(held.getItem() instanceof ModItems.GrappleItem)) return false;
 
-        ItemStack sword = new ItemStack(ModItems.ATTACK_KATANA);
+        // Copies the katana's enchantments, name and wear onto the sword
+        ItemStack sword = held.transmuteCopy(ModItems.ATTACK_KATANA, 1);
         sword.set(DataComponents.UNBREAKABLE, new Unbreakable(false));
-        sword.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, false);
+        if (!held.isEnchanted()) {
+            sword.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, false);
+        }
 
         Holder<Enchantment> sharp = player.registryAccess()
                 .registryOrThrow(Registries.ENCHANTMENT)
                 .getHolderOrThrow(Enchantments.SHARPNESS);
         sword.enchant(sharp, sharpness);
 
-        CompoundTag tag = new CompoundTag();
-        tag.putBoolean(MARKER, true);
-        CustomData.set(DataComponents.CUSTOM_DATA, sword, tag);
+        CustomData.update(DataComponents.CUSTOM_DATA, sword, tag -> tag.putBoolean(MARKER, true));
 
         ACTIVE.put(player.getUUID(), new Swap(held.copy(), SAFETY_TICKS));
         player.setItemInHand(InteractionHand.MAIN_HAND, sword);

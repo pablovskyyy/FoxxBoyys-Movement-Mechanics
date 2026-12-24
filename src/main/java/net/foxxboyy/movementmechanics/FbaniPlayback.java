@@ -103,8 +103,7 @@ public final class FbaniPlayback {
         }
 
         boolean shortWall = cover != null && !cover.peeking() && cover.kind() == MovementPackets.CoverPacket.LOW;
-        FbaniAnimation held = HeldAnimations.find(player, chosen);
-        if (chosen == null && !shortWall && held == null) {
+        if (chosen == null && !shortWall) {
             return false;
         }
         boolean flopping = SlideAnimation.isFlopping(player);
@@ -118,9 +117,6 @@ public final class FbaniPlayback {
 
         for (int i = 0; i < FbaniAction.ALL.length; i++) {
             FbaniAction action = FbaniAction.ALL[i];
-            if (action.isHold()) {
-                continue;
-            }
             FbaniAnimation animation = animation(chosen, action);
             if (animation == null) {
                 continue;
@@ -128,7 +124,7 @@ public final class FbaniPlayback {
             if (flopping != (action == FbaniAction.DEATH)) {
                 continue;
             }
-            boolean attack = action == FbaniAction.AXE || action == FbaniAction.SLASH;
+            boolean attack = action == FbaniAction.SLASH;
             boolean coverAction = action == FbaniAction.COVER_LOW_IDLE || action == FbaniAction.COVER_LOW_WALK
                     || action == FbaniAction.COVER_TALL_IDLE || action == FbaniAction.COVER_TALL_WALK;
             if (cover != null && !coverAction && !flopping) {
@@ -148,8 +144,13 @@ public final class FbaniPlayback {
             }
             weight = Math.min(1.0F, weight);
 
+            // Parts the animation never moves are left to whatever posed them before
+            int moved = MOVED.computeIfAbsent(animation, FbaniAnimation::movedParts);
             animation.sample(time(action, animation, player, limbSwing, age), POSE);
             for (int p = 0; p < parts.length; p++) {
+                if ((moved & 1 << p) == 0) {
+                    continue;
+                }
                 boolean arm = p == 2 || p == 3;
 
                 boolean keepAim = arm && !attack && action != FbaniAction.EAT && !flopping && (armsBusy
@@ -167,101 +168,36 @@ public final class FbaniPlayback {
             }
 
             boolean toolBusy = !attack && action != FbaniAction.EAT && !flopping && (armsBusy || hooked);
-            if (toolBusy) {
-                FbaniTool.blend(player, REST, weight);
-            } else {
-                FbaniTool.blend(player, POSE, weight);
+            if ((moved & 1 << FbaniAnimation.TOOL) != 0) {
+                FbaniTool.blend(player, toolBusy ? REST : POSE, weight);
             }
             changed = true;
-        }
-        if (held != null && cover == null && !flopping) {
-            changed |= applyHeld(player, held, parts, age, headYaw, headPitch, hooked);
         }
         return changed;
     }
 
-    /** An emote takes the whole body, over anything chosen for an action or a held item. It loops. */
+    /** An emote takes the whole body, over anything chosen for an action. It loops. */
     private static void applyEmote(Player player, EmotePacket.Playing emote, ModelPart[] parts, float age) {
         if (emote.start < 0.0F || emote.start > age) {
             emote.start = age;
         }
         FbaniAnimation animation = emote.animation;
         int length = animation.lastTick();
-        animation.sample(length == 0 ? 0.0F : (age - emote.start) * animation.speed % length, POSE);
+        animation.sample(length == 0 ? 0.0F : animation.looped((age - emote.start) * animation.speed), POSE);
+        int moved = MOVED.computeIfAbsent(animation, FbaniAnimation::movedParts);
         for (int p = 0; p < parts.length; p++) {
+            if ((moved & 1 << p) == 0) {
+                continue;
+            }
             FbaniRig.place(parts[p], p, POSE, 0.0F, 0.0F);
             blend(parts[p], 1.0F, true);
         }
-        FbaniTool.blend(player, POSE, 1.0F);
+        if ((moved & 1 << FbaniAnimation.TOOL) != 0) {
+            FbaniTool.blend(player, POSE, 1.0F);
+        }
     }
 
     private static final Map<FbaniAnimation, Integer> MOVED = new WeakHashMap<>();
-
-    private static final float[] SWAY_AMOUNTS = new float[FbaniAnimation.PARTS.length];
-
-    private static boolean applyHeld(Player player, FbaniAnimation animation, ModelPart[] parts,
-                                     float age, float headYaw, float headPitch, boolean hooked) {
-        float weight = holdWeight(player);
-        int moved = MOVED.computeIfAbsent(animation, FbaniAnimation::movedParts);
-        if (weight <= 0.001F || moved == 0) {
-            return false;
-        }
-        int length = animation.lastTick();
-        animation.sample(length == 0 ? 0.0F : age * animation.speed % length, POSE);
-        System.arraycopy(animation.sway, 0, SWAY_AMOUNTS, 0, SWAY_AMOUNTS.length);
-        boolean left = player.getMainArm() == net.minecraft.world.entity.HumanoidArm.LEFT;
-
-        boolean toolBusy = player.isUsingItem() || player.swinging || hooked
-                || BuiltInAnimations.axeSwingTime(player, age) >= 0.0F;
-        if ((moved & 1 << FbaniAnimation.TOOL) != 0 && !toolBusy) {
-            FbaniTool.blend(player, POSE, weight);
-        }
-        if (left) {
-            FbaniAnimation.mirror(POSE);
-            for (int p = 0; p < parts.length; p++) {
-                int other = FbaniAnimation.partner(p);
-                if (other >= 0) {
-                    SWAY_AMOUNTS[p] = animation.sway[other];
-                }
-            }
-
-            moved = (moved & 0b000011) | ((moved & 0b010100) << 1) | ((moved & 0b101000) >> 1);
-        }
-
-        boolean armsBusy = player.isUsingItem() || player.swinging
-                || BuiltInAnimations.axeSwingTime(player, age) >= 0.0F;
-        boolean bodyMoved = (moved & 0b10) != 0;
-        boolean changed = false;
-        for (int p = 0; p < parts.length; p++) {
-            boolean arm = p == 2 || p == 3;
-            if ((moved & 1 << p) == 0 || arm && (armsBusy || hooked && p == (GrappleClient.ropeArm(player)
-                    == net.minecraft.world.entity.HumanoidArm.LEFT ? 3 : 2))) {
-                continue;
-            }
-            ModelPart part = parts[p];
-            float x = part.x;
-            float y = part.y;
-            float z = part.z;
-            FbaniRig.place(part, p, POSE, p == 0 ? headPitch * DEG : 0.0F, p == 0 ? headYaw * DEG : 0.0F);
-            float[] m = movement(player, age);
-            FbaniRig.sway(p, POSE, SWAY_AMOUNTS, m[1], m[2]);
-            if (!bodyMoved) {
-                int base = p * FbaniAnimation.CHANNELS;
-                FbaniRig.POSITION.set(x - POSE[base + 3], y - POSE[base + 4], z - POSE[base + 5]);
-            }
-            blend(part, weight, true);
-            changed = true;
-        }
-        return changed;
-    }
-
-    private static float holdWeight(Player player) {
-        if (player.isFallFlying() || player.getPose() == Pose.SWIMMING || BuiltInAnimations.isClimbing(player)
-                || SlideAnimation.proneBlend(player) > 0.0F) {
-            return 0.0F;
-        }
-        return Math.max(0.0F, Math.min(1.0F, upright(player)));
-    }
 
     private static FbaniAnimation animation(FbaniAnimation[] chosen, FbaniAction action) {
         FbaniAnimation picked = chosen == null ? null : chosen[action.ordinal()];
@@ -322,11 +258,8 @@ public final class FbaniPlayback {
             case COVER_LOW_WALK -> hiding(cover, MovementPackets.CoverPacket.LOW) ? coverMoving(limbSwingAmount) : 0.0F;
             case COVER_TALL_IDLE -> hiding(cover, MovementPackets.CoverPacket.TALL) ? 1.0F : 0.0F;
             case COVER_TALL_WALK -> hiding(cover, MovementPackets.CoverPacket.TALL) ? coverMoving(limbSwingAmount) : 0.0F;
-            case AXE -> BuiltInAnimations.axeSwingTime(player, age) >= 0.0F ? 1.0F : 0.0F;
             case SLASH -> SlideAnimation.holdingKatana(player) ? slashWeight(attack(player, age)) : 0.0F;
             case DEATH -> SlideAnimation.flopLimp(player);
-
-            case HOLD_SWORD, HOLD_PICKAXE, HOLD_AXE, HOLD_SHOVEL, HOLD_HOE, HOLD_KATANA -> 0.0F;
         };
     }
 
@@ -353,28 +286,30 @@ public final class FbaniPlayback {
         if (action == FbaniAction.SLASH) {
             return attack(player, age) * length;
         }
-        if (action == FbaniAction.AXE) {
-            return BuiltInAnimations.axeSwingTime(player, age) / BuiltInAnimations.AXE_SWING.length() * length;
+        if (action == FbaniAction.ROLL) {
+            return Math.min(length, SlideAnimation.rollSeconds(player) * 20.0F * speed);
         }
 
         if (action == FbaniAction.CLIMB) {
             float climbed = BuiltInAnimations.climbSeconds(player, age) * 20.0F * speed;
-            return ((climbed % length) + length) % length;
+            return animation.cycled(climbed);
         }
 
         if (action == FbaniAction.CRAWL || action == FbaniAction.GAP_CRAWL) {
-            return (limbSwing * 3.6F * speed) % length;
+            return looping(action, animation, player, limbSwing * 3.6F * speed, age);
         }
-        if (action == FbaniAction.WALK || action == FbaniAction.WALK_BACK || action == FbaniAction.RUN) {
-            return (float) (groundTicks(player, age, action == FbaniAction.RUN) * speed % length);
+        boolean onWall = action == FbaniAction.WALL_LEFT || action == FbaniAction.WALL_RIGHT;
+        if (action == FbaniAction.WALK || action == FbaniAction.WALK_BACK || action == FbaniAction.RUN || onWall) {
+            return looping(action, animation, player,
+                    groundTicks(player, age, action == FbaniAction.RUN || onWall) * speed, age);
         }
 
         if (action == FbaniAction.COVER_LOW_WALK || action == FbaniAction.COVER_TALL_WALK) {
             double ticks = groundTicks(player, age, false) * WALK_SPEED / CoverClient.MOVE_SPEED;
-            return (float) (ticks * speed % length);
+            return looping(action, animation, player, ticks * speed, age);
         }
         if (action.loops) {
-            return age * speed % length;
+            return looping(action, animation, player, age * speed, age);
         }
         Clock clock = CLOCKS.computeIfAbsent(player, p -> new Clock());
         int i = action.ordinal();
@@ -384,6 +319,22 @@ public final class FbaniPlayback {
         }
         clock.seen[i] = age;
         return Math.min(length, (age - clock.start[i]) * speed);
+    }
+
+    /** A looping action. With a loop start set, it counts from when the action began, to play the lead-in. */
+    private static float looping(FbaniAction action, FbaniAnimation animation, Player player,
+                                 double ticks, float age) {
+        if (animation.loopStart() == 0) {
+            return animation.looped(ticks);
+        }
+        Clock clock = CLOCKS.computeIfAbsent(player, p -> new Clock());
+        int i = action.ordinal();
+        float gap = age - clock.seen[i];
+        if (gap > 3.0F || gap < 0.0F) {
+            clock.start[i] = (float) ticks;
+        }
+        clock.seen[i] = age;
+        return animation.looped(Math.max(0.0, ticks - clock.start[i]));
     }
 
     private static void blend(ModelPart part, float weight, boolean turn) {

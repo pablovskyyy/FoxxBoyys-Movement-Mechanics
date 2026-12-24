@@ -17,13 +17,23 @@ public class ModItems {
 
     public static class GrappleItem extends Item {
         public GrappleItem(Properties properties) { super(properties); }
+
+        @Override
+        public int getEnchantmentValue() { return Tiers.DIAMOND.getEnchantmentValue(); }
+
+        @Override
+        public boolean isValidRepairItem(ItemStack stack, ItemStack material) {
+            return Tiers.DIAMOND.getRepairIngredient().test(material);
+        }
     }
 
     @SubscribeEvent
     public static void register(RegisterEvent event) {
         event.register(Registries.ITEM, helper -> {
-            helper.register(HOOK_ID, HOOK = new GrappleItem(new Item.Properties().stacksTo(1)));
-            helper.register(KATANA_ID, ATTACK_KATANA = new SwordItem(Tiers.DIAMOND, new Item.Properties().stacksTo(1)));
+            helper.register(HOOK_ID, HOOK = new GrappleItem(
+                    new Item.Properties().durability(2069)));
+            helper.register(KATANA_ID, ATTACK_KATANA = new SwordItem(Tiers.DIAMOND,
+                    new Item.Properties().attributes(SwordItem.createAttributes(Tiers.DIAMOND, 3, -2.4F))));
         });
     }
 

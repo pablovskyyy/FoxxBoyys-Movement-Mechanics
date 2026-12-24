@@ -230,7 +230,7 @@ final class EmoteWheelScreen extends Screen {
 
     private void preview(GuiGraphics graphics, FbaniAnimation animation, int x, int y) {
         int length = animation.lastTick();
-        animation.sample(length == 0 ? 0.0F : net.minecraft.Util.getMillis() / 50.0F * animation.speed % length,
+        animation.sample(length == 0 ? 0.0F : animation.looped(net.minecraft.Util.getMillis() / 50.0F * animation.speed),
                 pose);
         for (int i = 0; i < parts.length; i++) {
             FbaniRig.place(parts[i], i, pose, 0.0F, 0.0F);

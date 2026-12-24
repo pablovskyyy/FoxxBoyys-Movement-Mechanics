@@ -106,8 +106,7 @@ public final class Emotes {
                 && !player.isSprinting() && !player.isPassenger() && !player.isInWater()
                 && !player.getAbilities().flying
                 && Math.abs(player.getX() - player.xo) < 0.01 && Math.abs(player.getZ() - player.zo) < 0.01;
-        if (!standing || player.isUsingItem() || player.swinging || GunCompat.holdingGun(player)
-                || BuiltInAnimations.axeSwingTime(player, player.tickCount) >= 0.0F) {
+        if (!standing || player.isUsingItem() || player.swinging || GunCompat.holdingGun(player)) {
             return false;
         }
         for (LimbAnimations.Animation limb : LimbAnimations.active(player).values()) {
