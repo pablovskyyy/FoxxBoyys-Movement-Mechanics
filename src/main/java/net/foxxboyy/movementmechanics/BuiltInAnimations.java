@@ -61,13 +61,15 @@ public final class BuiltInAnimations {
     public static final Clip SLIDE = slide();
 
     public static final Clip CLIMB = climb();
+    public static final Clip PICK_CLIMB = pickClimb();
     public static final Clip EAT_RIGHT = eatRight();
     public static final Clip EAT_LEFT = eatLeft();
 
     private BuiltInAnimations() {}
 
     public static boolean isClimbing(Player player) {
-        return player.onClimbable() && !player.onGround() && !player.getAbilities().flying;
+        return SlideClient.isPickClimbing(player)
+                || player.onClimbable() && !player.onGround() && !player.getAbilities().flying;
     }
 
     public static boolean isEating(Player player) {
@@ -77,6 +79,16 @@ public final class BuiltInAnimations {
     public static float climbSeconds(Player player, float age) {
         double y = Mth.lerp((double) (age - player.tickCount), player.yo, player.getY());
         return (float) (y * 0.6);
+    }
+
+    // Placeholder: arms take turns swinging the pickaxes overhead
+    private static Clip pickClimb() {
+        float[][] still = {{0, 0, 0, 0, 0, 0, 0}};
+        return new Clip(1, true, still, still,
+                new float[][]{{0, -175, 0, 0, 0, 0, 0}, {0.5F, -95, 0, 0, 0, 0, 0}, {1, -175, 0, 0, 0, 0, 0}},
+                new float[][]{{0, -95, 0, 0, 0, 0, 0}, {0.5F, -175, 0, 0, 0, 0, 0}, {1, -95, 0, 0, 0, 0, 0}},
+                new float[][]{{0, -35, 0, 0, 0, 0, 0}, {0.5F, 0, 0, 0, 0, 0, 0}, {1, -35, 0, 0, 0, 0, 0}},
+                new float[][]{{0, 0, 0, 0, 0, 0, 0}, {0.5F, -35, 0, 0, 0, 0, 0}, {1, 0, 0, 0, 0, 0, 0}});
     }
 
     private static Clip climb() {

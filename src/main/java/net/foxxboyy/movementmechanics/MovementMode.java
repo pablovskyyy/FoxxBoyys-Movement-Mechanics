@@ -1,7 +1,7 @@
 package net.foxxboyy.movementmechanics;
 
 public enum MovementMode {
-    DEFAULT("default"),
+    VANILLA("vanilla"),
     KARLSON("karlson"),
     REALISTIC("realistic"),
     TITANFALL("titanfall"),
@@ -13,7 +13,9 @@ public enum MovementMode {
     CUSTOM_3("custom3"),
 
     // Added last, so the other modes keep their numbers
-    SPIDERMAN("spiderman");
+    SPIDERMAN("spiderman"),
+
+    BALANCED("balanced");
 
     /** Karlson and the presets built on it. */
     public boolean karlsonLike() {
@@ -23,6 +25,11 @@ public enum MovementMode {
     /** Cover and vaulting. */
     public boolean realisticMoves() {
         return this == REALISTIC || this == SPIDERMAN;
+    }
+
+    /** Vaulting over ledges instead of climbing them. */
+    public boolean vaults() {
+        return realisticMoves() || this == BALANCED;
     }
 
     public final String key;

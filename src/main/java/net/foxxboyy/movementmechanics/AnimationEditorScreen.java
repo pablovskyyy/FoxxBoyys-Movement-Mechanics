@@ -154,6 +154,9 @@ public class AnimationEditorScreen extends Screen {
     private ItemStack toolStack = ItemStack.EMPTY;
     private SwaySlider swaySlider;
     private Button toolButton;
+    private int offTool;
+    private ItemStack offStack = ItemStack.EMPTY;
+    private Button offButton;
 
     private final float[] pose = new float[FbaniAnimation.POSE_SIZE];
     private final Button[] partButtons = new Button[PART_NAMES.length];
@@ -250,8 +253,10 @@ public class AnimationEditorScreen extends Screen {
                 pick(selected == part ? NONE : part);
             });
         }
-        toolButton = button(4, 120, 76, 12, toolLabel(), () -> holdTool((tool + 1) % TOOLS.length));
+        toolButton = button(4, 120, 37, 12, toolLabel(), () -> holdTool((tool + 1) % TOOLS.length));
         rightClicks.put(toolButton, () -> holdTool((tool + TOOLS.length - 1) % TOOLS.length));
+        offButton = button(43, 120, 37, 12, offLabel(), () -> holdOffTool((offTool + 1) % TOOLS.length));
+        rightClicks.put(offButton, () -> holdOffTool((offTool + TOOLS.length - 1) % TOOLS.length));
         button(4, 133, 37, 12, "Copy", this::copyPose);
         button(43, 133, 37, 12, "Paste", this::pastePose);
         button(4, 146, 76, 12, "Reset part", this::resetPart);
@@ -1158,6 +1163,9 @@ public class AnimationEditorScreen extends Screen {
         if (!toolStack.isEmpty()) {
             drawTool(graphics);
         }
+        if (!offStack.isEmpty()) {
+            drawOffTool(graphics);
+        }
         graphics.flush();
         drawFlash(graphics);
 
@@ -1480,12 +1488,31 @@ public class AnimationEditorScreen extends Screen {
     }
 
     private String toolLabel() {
-        return "Show: " + (tool == 0 ? "no tool" : TOOLS[tool]);
+        return "R: " + (tool == 0 ? "-" : TOOLS[tool]);
     }
 
     private void holdTool(int choice) {
         tool = choice;
-        toolStack = switch (choice) {
+        toolStack = stackFor(choice);
+        if (toolButton != null) {
+            toolButton.setMessage(Component.literal(toolLabel()));
+        }
+    }
+
+    private String offLabel() {
+        return "L: " + (offTool == 0 ? "-" : TOOLS[offTool]);
+    }
+
+    private void holdOffTool(int choice) {
+        offTool = choice;
+        offStack = stackFor(choice);
+        if (offButton != null) {
+            offButton.setMessage(Component.literal(offLabel()));
+        }
+    }
+
+    private static ItemStack stackFor(int choice) {
+        return switch (choice) {
             case 1 -> new ItemStack(Items.IRON_SWORD);
             case 2 -> new ItemStack(Items.IRON_PICKAXE);
             case 3 -> new ItemStack(Items.IRON_AXE);
@@ -1494,9 +1521,19 @@ public class AnimationEditorScreen extends Screen {
             case 6 -> new ItemStack(ModItems.HOOK);
             default -> ItemStack.EMPTY;
         };
-        if (toolButton != null) {
-            toolButton.setMessage(Component.literal(toolLabel()));
-        }
+    }
+
+    private void drawOffTool(GuiGraphics graphics) {
+        PoseStack stack = graphics.pose();
+        stack.pushPose();
+        model.translateToHand(HumanoidArm.LEFT, stack);
+        stack.mulPose(Axis.XP.rotationDegrees(-90.0F));
+        stack.mulPose(Axis.YP.rotationDegrees(180.0F));
+        stack.translate(-1.0F / 16.0F, 0.125F, -0.625F);
+        var renderer = Minecraft.getInstance().getItemRenderer();
+        renderer.render(offStack, ItemDisplayContext.THIRD_PERSON_LEFT_HAND, true, stack, graphics.bufferSource(),
+                0xF000F0, OverlayTexture.NO_OVERLAY, renderer.getModel(offStack, null, null, 0));
+        stack.popPose();
     }
 
     private void drawTool(GuiGraphics graphics) {

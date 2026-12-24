@@ -241,10 +241,13 @@
   "foxxboyysmovementmechanics.configuration.slowMoCooldownSeconds": "Slow Motion Cooldown (seconds)",
   "foxxboyysmovementmechanics.configuration.crawlSpeed": "Crawl Speed",
   "key.foxxboyysmovementmechanics.emote": "Emote Wheel",
-  "foxxboyysmovementmechanics.configuration.default": "Default",
-  "foxxboyysmovementmechanics.configuration.default.title": "Default",
+  "foxxboyysmovementmechanics.configuration.vanilla": "Vanilla",
+  "foxxboyysmovementmechanics.configuration.vanilla.title": "Vanilla",
   "foxxboyysmovementmechanics.configuration.spiderman": "Spider-Man",
   "foxxboyysmovementmechanics.configuration.spiderman.title": "Spider-Man",
   "foxxboyysmovementmechanics.configuration.slowMo.title": "Slow Motion",
-  "foxxboyysmovementmechanics.configuration.grappleSliceCooldownSeconds": "Katana Slice Cooldown (seconds)"
+  "foxxboyysmovementmechanics.configuration.grappleSliceCooldownSeconds": "Katana Slice Cooldown (seconds)",
+  "foxxboyysmovementmechanics.configuration.balanced": "Balanced",
+  "foxxboyysmovementmechanics.configuration.balanced.title": "Balanced",
+  "foxxboyysmovementmechanics.configuration.wallGrabEnabled": "Wall Grab"
 }

@@ -27,7 +27,8 @@ public enum FbaniAction {
     COVER_TALL_IDLE("Tall wall idle", true),
     COVER_TALL_WALK("Tall wall walk", true),
     SLASH("Katana slash", false),
-    DEATH("Fall death", false);
+    DEATH("Fall death", false),
+    PICK_CLIMB("Pickaxe climb", true);
 
     public static final FbaniAction[] ALL = values();
 

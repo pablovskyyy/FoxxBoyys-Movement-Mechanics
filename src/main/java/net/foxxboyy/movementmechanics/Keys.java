@@ -65,7 +65,7 @@ public class Keys {
         Minecraft mc = Minecraft.getInstance();
         boolean inWorld = mc.level != null && Config.SPEC.isLoaded() && ClientConfig.PRESET_KEYBINDS.get();
         boolean swap = inWorld && mc.player != null && SlideClient.isEnabled()
-                && !mc.player.getAbilities().flying && Config.mode() != MovementMode.DEFAULT;
+                && !mc.player.getAbilities().flying && Config.mode() != MovementMode.VANILLA;
 
         String wanted = swap ? Config.mode().key + "-swapped" : OWN;
 

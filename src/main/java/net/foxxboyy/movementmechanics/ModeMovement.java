@@ -186,7 +186,7 @@ public class ModeMovement {
     }
 
     static boolean mantle(LocalPlayer player, Minecraft mc, boolean jumpDown) {
-        if (Config.mode().realisticMoves()) {
+        if (Config.mode().vaults()) {
             return vault(player, mc, jumpDown);
         }
         if (mantleTicks > 0) {

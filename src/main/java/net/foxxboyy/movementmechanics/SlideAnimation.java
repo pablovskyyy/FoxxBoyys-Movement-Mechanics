@@ -715,7 +715,8 @@ public class SlideAnimation {
 
             event.getPoseStack().translate(0.0F, HIP_HEIGHT, 0.0F);
             event.getPoseStack().mulPose(Axis.YP.rotationDegrees(-yaw));
-            event.getPoseStack().mulPose(Axis.ZP.rotationDegrees(-wallSide(player) * WALL_TILT_DEGREES * wall));
+            event.getPoseStack().mulPose(Axis.ZP.rotationDegrees(-wallSide(player) * WALL_TILT_DEGREES * wall
+                    * (1.0F - SlideClient.grabFacing(player))));
             event.getPoseStack().mulPose(Axis.YP.rotationDegrees(yaw));
             event.getPoseStack().translate(0.0F, -HIP_HEIGHT, 0.0F);
         }

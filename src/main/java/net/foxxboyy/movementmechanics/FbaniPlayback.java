@@ -245,14 +245,19 @@ public final class FbaniPlayback {
             case CRAWL -> SlideAnimation.proneBlend(player) * (1.0F - SlideAnimation.foursBlend(player));
             case GAP_CRAWL -> SlideAnimation.proneBlend(player) * SlideAnimation.foursBlend(player);
             case SLIDE -> SlideAnimation.proneBlend(player) > 0.0F ? 0.0F : SlideAnimation.blend(player);
-            case WALL_LEFT -> SlideAnimation.wallSide(player) < 0 ? SlideAnimation.wallBlend(player) : 0.0F;
-            case WALL_RIGHT -> SlideAnimation.wallSide(player) > 0 ? SlideAnimation.wallBlend(player) : 0.0F;
+            case WALL_LEFT -> SlideAnimation.wallSide(player) < 0
+                    ? SlideAnimation.wallBlend(player) * (1.0F - SlideClient.grabFacing(player)) : 0.0F;
+            case WALL_RIGHT -> SlideAnimation.wallSide(player) > 0
+                    ? SlideAnimation.wallBlend(player) * (1.0F - SlideClient.grabFacing(player)) : 0.0F;
             case SWING -> SlideAnimation.swingBlend(player);
             case DIVE -> SlideAnimation.diveBlend(player);
             case ROLL -> SlideAnimation.rollTuck(player);
             case FLIP -> SlideAnimation.flipTuck(player);
             case LAND -> SlideAnimation.landBlend(player);
-            case CLIMB -> !hooked(player) && BuiltInAnimations.isClimbing(player) ? 1.0F : 0.0F;
+            case PICK_CLIMB -> !hooked(player) && SlideClient.isPickClimbing(player) ? 1.0F : 0.0F;
+            case CLIMB -> SlideClient.isPickClimbing(player) ? 0.0F
+                    : !hooked(player) && BuiltInAnimations.isClimbing(player) ? 1.0F
+                    : SlideAnimation.wallBlend(player) * SlideClient.grabFacing(player);
             case EAT -> BuiltInAnimations.isEating(player) ? 1.0F : 0.0F;
             case COVER_LOW_IDLE -> hiding(cover, MovementPackets.CoverPacket.LOW) ? 1.0F : 0.0F;
             case COVER_LOW_WALK -> hiding(cover, MovementPackets.CoverPacket.LOW) ? coverMoving(limbSwingAmount) : 0.0F;
@@ -283,6 +288,12 @@ public final class FbaniPlayback {
         }
         float speed = animation.speed;
 
+        // A wall grab holds the first frame
+        if (SlideClient.isGrabbing(player) && (action == FbaniAction.CLIMB
+                || action == FbaniAction.WALL_LEFT || action == FbaniAction.WALL_RIGHT)) {
+            return 0.0F;
+        }
+
         if (action == FbaniAction.SLASH) {
             return attack(player, age) * length;
         }
@@ -290,7 +301,7 @@ public final class FbaniPlayback {
             return Math.min(length, SlideAnimation.rollSeconds(player) * 20.0F * speed);
         }
 
-        if (action == FbaniAction.CLIMB) {
+        if (action == FbaniAction.CLIMB || action == FbaniAction.PICK_CLIMB) {
             float climbed = BuiltInAnimations.climbSeconds(player, age) * 20.0F * speed;
             return animation.cycled(climbed);
         }

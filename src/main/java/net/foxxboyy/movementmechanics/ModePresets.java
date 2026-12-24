@@ -54,36 +54,66 @@ final class ModePresets {
         put(PlayerClasses.TF2Class.SNIPER, "hammerSpeed", 300);
         put(PlayerClasses.TF2Class.SPY, "hammerSpeed", 320);
 
-        put(MovementMode.DEFAULT, "slideEnabled", false);
-        put(MovementMode.DEFAULT, "slideBoostEnabled", false);
-        put(MovementMode.DEFAULT, "slideJumpEnabled", false);
-        put(MovementMode.DEFAULT, "slideTackleEnabled", false);
-        put(MovementMode.DEFAULT, "stairSlideEnabled", false);
-        put(MovementMode.DEFAULT, "wallsEnabled", false);
-        put(MovementMode.DEFAULT, "wallJumpsEnabled", false);
-        put(MovementMode.DEFAULT, "strafeGainEnabled", false);
-        put(MovementMode.DEFAULT, "airSteerEnabled", false);
-        put(MovementMode.DEFAULT, "customJumpHeightEnabled", false);
-        put(MovementMode.DEFAULT, "customGravityEnabled", false);
-        put(MovementMode.DEFAULT, "fallAccelerationEnabled", false);
-        put(MovementMode.DEFAULT, "ledgeStepEnabled", false);
-        put(MovementMode.DEFAULT, "grappleEnabled", false);
-        put(MovementMode.DEFAULT, "grappleMobEnabled", false);
-        put(MovementMode.DEFAULT, "grapplePlayerEnabled", false);
-        put(MovementMode.DEFAULT, "grappleSnapEnabled", false);
-        put(MovementMode.DEFAULT, "grappleSnapBlocksEnabled", false);
-        put(MovementMode.DEFAULT, "grappleNoHookBlocksEnabled", false);
-        put(MovementMode.DEFAULT, "grappleSliceEnabled", false);
-        put(MovementMode.DEFAULT, "grappleElytraEnabled", false);
-        put(MovementMode.DEFAULT, "slowMoEnabled", false);
-        put(MovementMode.DEFAULT, "proneEnabled", false);
-        put(MovementMode.DEFAULT, "mantleEnabled", false);
-        put(MovementMode.DEFAULT, "parachuteEnabled", false);
-        put(MovementMode.DEFAULT, "doubleJumpEnabled", false);
-        put(MovementMode.DEFAULT, "bunnyHop", false);
-        put(MovementMode.DEFAULT, "airControlNormalJumps", false);
-        put(MovementMode.DEFAULT, "normalJumpAddsSpeed", false);
-        put(MovementMode.DEFAULT, "autoSprint", false);
+        put(MovementMode.VANILLA, "slideEnabled", false);
+        put(MovementMode.VANILLA, "slideBoostEnabled", false);
+        put(MovementMode.VANILLA, "slideJumpEnabled", false);
+        put(MovementMode.VANILLA, "slideTackleEnabled", false);
+        put(MovementMode.VANILLA, "stairSlideEnabled", false);
+        put(MovementMode.VANILLA, "wallsEnabled", false);
+        put(MovementMode.VANILLA, "wallJumpsEnabled", false);
+        put(MovementMode.VANILLA, "strafeGainEnabled", false);
+        put(MovementMode.VANILLA, "airSteerEnabled", false);
+        put(MovementMode.VANILLA, "customJumpHeightEnabled", false);
+        put(MovementMode.VANILLA, "customGravityEnabled", false);
+        put(MovementMode.VANILLA, "fallAccelerationEnabled", false);
+        put(MovementMode.VANILLA, "ledgeStepEnabled", false);
+        put(MovementMode.VANILLA, "grappleEnabled", false);
+        put(MovementMode.VANILLA, "grappleMobEnabled", false);
+        put(MovementMode.VANILLA, "grapplePlayerEnabled", false);
+        put(MovementMode.VANILLA, "grappleSnapEnabled", false);
+        put(MovementMode.VANILLA, "grappleSnapBlocksEnabled", false);
+        put(MovementMode.VANILLA, "grappleNoHookBlocksEnabled", false);
+        put(MovementMode.VANILLA, "grappleSliceEnabled", false);
+        put(MovementMode.VANILLA, "grappleElytraEnabled", false);
+        put(MovementMode.VANILLA, "slowMoEnabled", false);
+        put(MovementMode.VANILLA, "proneEnabled", false);
+        put(MovementMode.VANILLA, "mantleEnabled", false);
+        put(MovementMode.VANILLA, "parachuteEnabled", false);
+        put(MovementMode.VANILLA, "doubleJumpEnabled", false);
+        put(MovementMode.VANILLA, "bunnyHop", false);
+        put(MovementMode.VANILLA, "airControlNormalJumps", false);
+        put(MovementMode.VANILLA, "normalJumpAddsSpeed", false);
+        put(MovementMode.VANILLA, "autoSprint", false);
+
+        for (MovementMode mode : new MovementMode[]{MovementMode.SPIDERMAN,
+                MovementMode.CUSTOM_1, MovementMode.CUSTOM_2, MovementMode.CUSTOM_3, MovementMode.BALANCED}) {
+            put(mode, "wallGrabEnabled", true);
+            if (mode != MovementMode.SPIDERMAN) {
+                put(mode, "pickClimbEnabled", true);
+            }
+        }
+
+        // Custom defaults plus vaulting and crawling, with numbers leaning towards realistic
+        put(MovementMode.BALANCED, "mantleEnabled", true);
+        put(MovementMode.BALANCED, "autoSprint", false);
+        put(MovementMode.BALANCED, "grappleSliceEnabled", false);
+        put(MovementMode.BALANCED, "proneEnabled", true);
+        put(MovementMode.BALANCED, "startSpeed", 0.165);
+        put(MovementMode.BALANCED, "boostAdd", 0.19);
+        put(MovementMode.BALANCED, "slideDecel", 0.027);
+        put(MovementMode.BALANCED, "slideBoostCooldownTicks", 33);
+        put(MovementMode.BALANCED, "maxSpeed", 0.64);
+        put(MovementMode.BALANCED, "normalJumpHeight", 1.27);
+        put(MovementMode.BALANCED, "airSteer", 0.035);
+        put(MovementMode.BALANCED, "strafeGain", 0.022);
+        put(MovementMode.BALANCED, "fallAcceleration", 0.001);
+        put(MovementMode.BALANCED, "fovSpeedBoost", 7.0);
+        put(MovementMode.BALANCED, "cameraFallLag", 0.21);
+        put(MovementMode.BALANCED, "cameraLandDip", 0.5);
+        put(MovementMode.BALANCED, "landPitch", 7.3);
+        put(MovementMode.BALANCED, "shakeStrength", 0.74);
+        put(MovementMode.BALANCED, "explosionShakeStrength", 6.25);
+        put(MovementMode.BALANCED, "explosionShakeRange", 29.0);
 
         put(MovementMode.SPIDERMAN, "proneEnabled", true);
         put(MovementMode.SPIDERMAN, "mantleEnabled", true);

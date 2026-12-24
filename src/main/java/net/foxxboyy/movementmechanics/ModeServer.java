@@ -116,10 +116,61 @@ public class ModeServer {
 
     @SubscribeEvent
     public static void onFall(net.neoforged.neoforge.event.entity.living.LivingFallEvent event) {
-        if (event.getEntity() instanceof ServerPlayer && Config.SPEC.isLoaded()
-                && Config.mode() == MovementMode.SPIDERMAN) {
-            event.setCanceled(true);
+        if (!(event.getEntity() instanceof ServerPlayer player) || !Config.SPEC.isLoaded()) {
+            return;
         }
+
+        try (PlayerClasses.Scope scope = PlayerClasses.of(player)) {
+            double fallen = event.getDistance();
+            // Vanilla's safe distance is 3, raised by effects such as Jump Boost
+            double safe = player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE);
+            double bonus = safe - 3.0;
+
+            switch (Config.mode()) {
+                case TITANFALL -> event.setCanceled(true);
+                case KARLSON -> {
+                    if (fallen < 4.0 + bonus) {
+                        event.setCanceled(true);
+                    } else {
+                        deal(event, safe, (fallen - safe) * 0.25);
+                    }
+                }
+                case REALISTIC, SPIDERMAN -> {
+                    double over = fallen - (3.5 + bonus);
+                    if (over <= 0) {
+                        event.setCanceled(true);
+                    } else {
+                        deal(event, safe, 0.15 * over * over);
+                    }
+                }
+                case TEAM_FORTRESS, COUNTER_STRIKE -> {
+                    double speed = landingSpeed(fallen - bonus);
+                    // Team Fortress only hurts above 650 Hammer units per second
+                    if (speed <= 650.0) {
+                        event.setCanceled(true);
+                    } else {
+                        deal(event, safe, player.getMaxHealth() * 5.0 * (speed / 100.0) / 100.0);
+                    }
+                }
+                default -> {
+                }
+            }
+        }
+    }
+
+    /** Sets the distance for which vanilla works out this much damage, before armor and block softening. */
+    private static void deal(net.neoforged.neoforge.event.entity.living.LivingFallEvent event,
+                             double safe, double damage) {
+        event.setDistance((float) (safe + damage));
+    }
+
+    /** Speed in Hammer units per second after a vanilla fall of this many blocks. */
+    private static double landingSpeed(double blocks) {
+        double speed = 0;
+        for (double fallen = 0; fallen < blocks && speed < 3.9; fallen += speed) {
+            speed = (speed + 0.08) * 0.98;
+        }
+        return speed / Config.HU_PER_SECOND;
     }
 
     @SubscribeEvent

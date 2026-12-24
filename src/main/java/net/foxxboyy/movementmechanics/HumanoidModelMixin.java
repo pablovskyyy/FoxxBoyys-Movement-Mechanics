@@ -85,6 +85,12 @@ public class HumanoidModelMixin {
         if (blend <= 0.0F) {
             runPose(player, limbSwing, limbSwingAmount);
             wallRunPose(player, age);
+            float climb = SlideAnimation.wallBlend(player)
+                    * net.foxxboyy.movementmechanics.SlideClient.grabFacing(player);
+            if (climb > 0.001F) {
+                play(BuiltInAnimations.CLIMB, 0.0F, climb, player.isUsingItem() || player.swinging,
+                        look(headYaw, headPitch));
+            }
             return;
         }
         if (age == 0.0F) {
@@ -226,7 +232,9 @@ public class HumanoidModelMixin {
         }
 
         if (climbing && !hooked) {
-            play(BuiltInAnimations.CLIMB, BuiltInAnimations.climbSeconds(player, age), 1.0F, armsBusy, look);
+            play(net.foxxboyy.movementmechanics.SlideClient.isPickClimbing(player)
+                            ? BuiltInAnimations.PICK_CLIMB : BuiltInAnimations.CLIMB,
+                    BuiltInAnimations.climbSeconds(player, age), 1.0F, armsBusy, look);
         }
         if (BuiltInAnimations.isEating(player)) {
             boolean right = (player.getUsedItemHand() == InteractionHand.MAIN_HAND)
@@ -765,7 +773,8 @@ public class HumanoidModelMixin {
         }
         // Strides keep pace with the speed along the wall, as the run does on the ground
         double pace = net.foxxboyy.movementmechanics.FbaniPlayback.groundTicks(player, age, true);
-        float stride = (float) Math.sin(pace * 0.9);
+        float stride = net.foxxboyy.movementmechanics.SlideClient.isGrabbing(player)
+                ? 0.0F : (float) Math.sin(pace * 0.9);
         boolean wallOnRight = SlideAnimation.wallSide(player) > 0;
 
         pose(rightLeg, wall, stride * 1.1F, 0.0F, wallOnRight ? 0.2F : 0.0F);

@@ -129,7 +129,7 @@ public class Config {
 
     public static MovementMode mode() {
         if (!SPEC.isLoaded()) {
-            return MovementMode.DEFAULT;
+            return MovementMode.VANILLA;
         }
 
         MovementMode synced = PlayerClasses.syncedMode();
@@ -178,6 +178,8 @@ public class Config {
     public static final DoubleSetting WALL_CHECK_DISTANCE;
     public static final DoubleSetting WALL_MIN_HEIGHT;
     public static final BoolSetting WALL_RUN_REQUIRES_FORWARD;
+    public static final BoolSetting WALL_GRAB_ENABLED;
+    public static final BoolSetting PICK_CLIMB_ENABLED;
     public static final DoubleSetting WALL_RUN_VELOCITY_TRANSFER;
     public static final DoubleSetting WALL_RUN_MIN_SPEED;
     public static final DoubleSetting WALL_RUN_SPEED_MULTIPLIER;
@@ -291,7 +293,7 @@ public class Config {
 
         MOVEMENT_MODE = BUILDER
                 .comment("Which movement style everyone on the server uses. Each one has its own section below")
-                .defineEnum("movementMode", MovementMode.DEFAULT);
+                .defineEnum("movementMode", MovementMode.BALANCED);
 
         TEAM_FORTRESS_GRAPPLE = BUILDER
                 .comment("Allow the katana grapple in the Team Fortress 2 preset, for every class")
@@ -571,7 +573,15 @@ public class Config {
 
         WALL_MIN_SIZE = dbl("wallMinSize",
                 "Minimum height (blocks) of a wall for wall running, sliding on it and wall jumping",
-                0.5, 10.0, 2.0);
+                0.5, 10.0, 1.5);
+
+        WALL_GRAB_ENABLED = bool("wallGrabEnabled",
+                "Look at a wall while airborne to hang on it",
+                false);
+
+        PICK_CLIMB_ENABLED = bool("pickClimbEnabled",
+                "Climb walls with a pickaxe in each hand",
+                false);
 
         WALL_RUN_REQUIRES_FORWARD = bool("wallRunRequiresForward",
                 "Hold forward to start and keep a wall run (off = you just slide along the wall)",
@@ -585,15 +595,15 @@ public class Config {
 
         WALL_CHECK_DISTANCE = dbl("wallCheckDistance",
                 "How close (blocks) a wall must be to count as touching it",
-                0.05, 1.0, 0.25);
+                0.05, 1.0, 0.45);
 
         WALL_MIN_HEIGHT = dbl("wallMinHeight",
                 "A wall run can only start when you are at least this many blocks above the ground",
-                0.0, 5.0, 0.8);
+                0.0, 5.0, 0.3);
 
         WALL_RUN_MIN_SPEED = dbl("wallRunMinSpeed",
                 "Minimum speed (blocks per tick) along the wall needed to start a wall run",
-                0.0, 2.0, 0.1);
+                0.0, 2.0, 0.05);
 
         WALL_RUN_SPEED_MULTIPLIER = dbl("wallRunSpeedMultiplier",
                 "Speed multiplier applied when a wall run starts",
