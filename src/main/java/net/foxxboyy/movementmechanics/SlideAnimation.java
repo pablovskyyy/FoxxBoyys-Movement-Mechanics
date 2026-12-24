@@ -89,6 +89,7 @@ public class SlideAnimation {
         float flopDirection = 1.0F;
         float prone;
         float fours;             // share of the crawl done on hands and knees, for gaps
+        boolean slidIn;          // got into the gap by sliding, not by crawling
         long lastProne;
         float fallPeak;
         float landTime = -1.0F;
@@ -160,6 +161,7 @@ public class SlideAnimation {
     }
 
     private static final float PRONE_SECONDS = 0.3F;
+    private static final long SLIDE_IN_MILLIS = 1000L;
 
     private static void updateProne(Player player, State state, float seconds, long now) {
         boolean local = player == Minecraft.getInstance().player;
@@ -171,14 +173,21 @@ public class SlideAnimation {
         boolean gap = low && !SableCompat.noCollision(player, player.getDimensions(Pose.CROUCHING)
                 .makeBoundingBox(player.position()).deflate(1.0E-7));
         boolean lying = gap || (local ? ModeMovement.isProne() : low);
+        // Only a slide into a gap gives the fours. Crawling in by yourself keeps the normal crawl.
+        if (!low) {
+            state.slidIn = false;
+        } else if (gap && now - state.lastSliding < SLIDE_IN_MILLIS) {
+            state.slidIn = true;
+        }
+        boolean onFours = gap && state.slidIn;
         if (lying) {
             state.lastProne = now;
         }
         // Keep the style while getting up, so leaving a gap doesn't flash the belly crawl
         if (lying) {
             float change = seconds / PRONE_SECONDS;
-            state.fours = state.prone <= 0.0F ? (gap ? 1.0F : 0.0F)
-                    : Mth.clamp(state.fours + (gap ? change : -change), 0.0F, 1.0F);
+            state.fours = state.prone <= 0.0F ? (onFours ? 1.0F : 0.0F)
+                    : Mth.clamp(state.fours + (onFours ? change : -change), 0.0F, 1.0F);
         }
         state.prone = Mth.clamp(state.prone + (lying ? seconds : -seconds) / PRONE_SECONDS, 0.0F, 1.0F);
     }
@@ -499,6 +508,12 @@ public class SlideAnimation {
         return state.flipTime >= 0.0F ? flipPitch(state) : state.pitch;
     }
 
+    /** How far the renderer tips the whole model forward, in radians, including the slide lean. */
+    public static float modelPitch(Player player) {
+        float blend = blend(player);
+        return blend > 0.0F ? -slideLean(player) * blend * Mth.DEG_TO_RAD : bodyPitch(player);
+    }
+
     public static float swayForward(Player player) {
         return update(player).swayForward;
     }
@@ -513,7 +528,7 @@ public class SlideAnimation {
     }
 
     public static boolean holdingKatana(Player player) {
-        return GrappleClient.holdingHook(player);
+        return GrappleClient.holdingHook(player) && !GrappleClient.hookInOffhand(player);
     }
 
     private static final float RUN_BLEND_SECONDS = 0.15F;

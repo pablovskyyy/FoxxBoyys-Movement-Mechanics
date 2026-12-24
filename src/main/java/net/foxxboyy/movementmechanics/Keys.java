@@ -38,6 +38,16 @@ public class Keys {
             InputConstants.KEY_Z,
             "key.categories.foxxboyysmovementmechanics");
 
+    static final KeyMapping EMOTE = new KeyMapping(
+            "key.foxxboyysmovementmechanics.emote",
+            InputConstants.KEY_B,
+            "key.categories.foxxboyysmovementmechanics");
+
+    static final KeyMapping STAB = new KeyMapping(
+            "key.foxxboyysmovementmechanics.stab",
+            InputConstants.KEY_F,
+            "key.categories.foxxboyysmovementmechanics");
+
     @EventBusSubscriber(modid = "foxxboyysmovementmechanics", bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
     public static final class Registration {
         @SubscribeEvent
@@ -45,6 +55,8 @@ public class Keys {
             event.register(TOGGLE);
             event.register(COVER);
             event.register(PRONE);
+            event.register(EMOTE);
+            event.register(STAB);
         }
     }
 

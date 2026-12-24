@@ -2,6 +2,7 @@ package net.foxxboyy.movementmechanics.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.foxxboyy.movementmechanics.FbaniTool;
+import net.foxxboyy.movementmechanics.GunCompat;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.world.entity.HumanoidArm;
@@ -21,7 +22,8 @@ public class ItemInHandLayerMixin {
             shift = At.Shift.AFTER))
     private void moveTool(LivingEntity entity, ItemStack item, ItemDisplayContext context, HumanoidArm arm,
                           PoseStack stack, MultiBufferSource buffer, int light, CallbackInfo ci) {
-        if (entity instanceof Player player && arm == player.getMainArm()) {
+        if (entity instanceof Player player && arm == player.getMainArm()
+                && !GunCompat.isGun(item)) {
             FbaniTool.apply(player, arm == HumanoidArm.LEFT, stack);
         }
     }

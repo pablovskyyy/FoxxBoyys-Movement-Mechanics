@@ -2,6 +2,7 @@ package net.foxxboyy.movementmechanics.mixin;
 
 import net.foxxboyy.movementmechanics.Angles;
 import net.foxxboyy.movementmechanics.GrappleClient;
+import net.foxxboyy.movementmechanics.GunCompat;
 import net.foxxboyy.movementmechanics.MovementPackets.CoverPacket;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -27,7 +28,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(HumanoidModel.class)
+// After the gun mods, which use the default priority of 1000
+@Mixin(value = HumanoidModel.class, priority = 1500)
 public class HumanoidModelMixin {
     @Shadow @Final public ModelPart head;
 
@@ -40,10 +42,39 @@ public class HumanoidModelMixin {
     @Shadow @Final public ModelPart rightLeg;
     @Shadow @Final public ModelPart leftLeg;
 
+    // Mouse clicks would otherwise swing the arms and twist the body like a melee hit
+    @Inject(method = "setupAttackAnimation(Lnet/minecraft/world/entity/LivingEntity;F)V", at = @At("HEAD"),
+            cancellable = true)
+    private void noSwingWithGun(LivingEntity entity, float age, CallbackInfo ci) {
+        if (entity instanceof Player player && GunCompat.holdingGun(player)) {
+            ci.cancel();
+        }
+    }
+
+    @Unique
+    private final float[] gunPose = new float[6];
+    @Unique
+    private boolean gunPosed;
+
+    // Declared first, so it runs first: keeps the arms the gun mod has just posed
+    @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
+    private void keepGunPose(LivingEntity entity, float limbSwing, float limbSwingAmount,
+                             float age, float headYaw, float headPitch, CallbackInfo ci) {
+        gunPosed = entity instanceof Player player && age != 0.0F && GunCompat.holdingGun(player);
+        if (gunPosed) {
+            gunPose[0] = rightArm.xRot;
+            gunPose[1] = rightArm.yRot;
+            gunPose[2] = rightArm.zRot;
+            gunPose[3] = leftArm.xRot;
+            gunPose[4] = leftArm.yRot;
+            gunPose[5] = leftArm.zRot;
+        }
+    }
+
     @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
     private void slidePose(LivingEntity entity, float limbSwing, float limbSwingAmount,
                            float age, float headYaw, float headPitch, CallbackInfo ci) {
-        if (!(entity instanceof Player player)) {
+        if (!(entity instanceof Player player) || GunCompat.firstPersonGun(player, age)) {
             return;
         }
         float prone = SlideAnimation.proneBlend(player);
@@ -73,10 +104,10 @@ public class HumanoidModelMixin {
     @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
     private void grapplePose(LivingEntity entity, float limbSwing, float limbSwingAmount,
                              float age, float headYaw, float headPitch, CallbackInfo ci) {
-        if (!(entity instanceof Player player)) {
+        if (!(entity instanceof Player player) || GunCompat.firstPersonGun(player, age)) {
             return;
         }
-        boolean rightHanded = player.getMainArm() == HumanoidArm.RIGHT;
+        boolean rightHanded = GrappleClient.ropeArm(player) == HumanoidArm.RIGHT;
         ModelPart mainArm = rightHanded ? rightArm : leftArm;
         ModelPart offArm = rightHanded ? leftArm : rightArm;
         float mirror = rightHanded ? 1.0F : -1.0F;
@@ -660,18 +691,26 @@ public class HumanoidModelMixin {
             return;
         }
         Vec3 dir = end.subtract(GrappleClient.shoulder(player, partial)).normalize();
+        pointArm(player, arm, dir, partial, SlideAnimation.bodyPitch(player), true);
+    }
+
+    /** Points an arm along a world direction, allowing for the body's turn and tilt. */
+    @Unique
+    private static void pointArm(Player player, ModelPart arm, Vec3 dir, float partial, float body,
+                                 boolean frontOnly) {
         float yaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot) * Mth.DEG_TO_RAD;
 
         float x = (float) (dir.x * Mth.cos(yaw) + dir.z * Mth.sin(yaw));
         float y = (float) -dir.y;
         float z = (float) (dir.x * Mth.sin(yaw) - dir.z * Mth.cos(yaw));
 
-        float body = SlideAnimation.bodyPitch(player);
         float forward = -z;
         float up = -y;
         z = -(forward * Mth.cos(body) - up * Mth.sin(body));
         y = -(forward * Mth.sin(body) + up * Mth.cos(body));
-        z = Math.min(z, 0.0F);
+        if (frontOnly) {
+            z = Math.min(z, 0.0F);
+        }
 
         float pitch = -(float) Math.acos(Mth.clamp(y, -1.0F, 1.0F));
         float turn = (float) Mth.atan2(-x, -z);
@@ -840,8 +879,10 @@ public class HumanoidModelMixin {
         CoverPacket cover = CoverPacket.of(player);
         int state = 0;
         state |= player.isSprinting() ? 1 << 0 : 0;
-        state |= player.swinging ? 1 << 1 : 0;
-        state |= player.isUsingItem() ? 1 << 2 : 0;
+        // Firing and aiming don't change a gun holder's pose, so they mustn't start a fade
+        boolean gun = GunCompat.holdingGun(player);
+        state |= !gun && player.swinging ? 1 << 1 : 0;
+        state |= !gun && player.isUsingItem() ? 1 << 2 : 0;
         state |= player.onGround() ? 1 << 3 : 0;
         state |= player.isPassenger() ? 1 << 4 : 0;
         state |= player.isInWater() ? 1 << 5 : 0;
@@ -862,6 +903,61 @@ public class HumanoidModelMixin {
         net.foxxboyy.movementmechanics.FbaniAction held =
                 net.foxxboyy.movementmechanics.HeldAnimations.action(player.getMainHandItem());
         state |= held == null ? 0 : held.ordinal() << 19;
+        // So starting and cancelling an emote fade like any other change of pose
+        state |= net.foxxboyy.movementmechanics.EmotePacket.playing(player.getUUID()) != null ? 1 << 30 : 0;
         return state;
+    }
+
+    // Declared last, so it runs after every pose above
+    @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
+    private void restoreGunPose(LivingEntity entity, float limbSwing, float limbSwingAmount,
+                                float age, float headYaw, float headPitch, CallbackInfo ci) {
+        if (!gunPosed || !(entity instanceof Player player)) {
+            return;
+        }
+        float weight = GunCompat.gunArms(player);
+        float partial = age - player.tickCount;
+        boolean roped = GrappleClient.ropeEnd(player, partial) != null;
+        float tilt = SlideAnimation.modelPitch(player);
+        boolean rightHanded = player.getMainArm() == HumanoidArm.RIGHT;
+        if (roped || Math.abs(tilt) > 0.001F) {
+            aimGun(player, rightHanded, partial, tilt);
+        }
+        // On a rope the free hand stays on it, so only the gun hand goes back to the gun
+        if (!roped || rightHanded) {
+            holdArm(rightArm, 0, weight);
+        }
+        if (!roped || !rightHanded) {
+            holdArm(leftArm, 3, weight);
+        }
+    }
+
+    /** Turns the kept gun pose to where the player looks. The other arm moves by the same amount. */
+    @Unique
+    private void aimGun(Player player, boolean rightHanded, float partial, float tilt) {
+        ModelPart arm = rightHanded ? rightArm : leftArm;
+        int main = rightHanded ? 0 : 3;
+        int off = rightHanded ? 3 : 0;
+        float xRot = arm.xRot;
+        float yRot = arm.yRot;
+        float zRot = arm.zRot;
+        pointArm(player, arm, player.getViewVector(partial), partial, tilt, false);
+        float dx = arm.xRot - gunPose[main];
+        float dy = Mth.wrapDegrees((arm.yRot - gunPose[main + 1]) * Mth.RAD_TO_DEG) * Mth.DEG_TO_RAD;
+        gunPose[main] = arm.xRot;
+        gunPose[main + 1] = arm.yRot;
+        gunPose[main + 2] = 0.0F;
+        gunPose[off] += dx;
+        gunPose[off + 1] += dy;
+        arm.xRot = xRot;
+        arm.yRot = yRot;
+        arm.zRot = zRot;
+    }
+
+    @Unique
+    private void holdArm(ModelPart arm, int from, float weight) {
+        arm.xRot = Mth.rotLerp(weight, arm.xRot * Mth.RAD_TO_DEG, gunPose[from] * Mth.RAD_TO_DEG) * Mth.DEG_TO_RAD;
+        arm.yRot = Mth.rotLerp(weight, arm.yRot * Mth.RAD_TO_DEG, gunPose[from + 1] * Mth.RAD_TO_DEG) * Mth.DEG_TO_RAD;
+        arm.zRot = Mth.rotLerp(weight, arm.zRot * Mth.RAD_TO_DEG, gunPose[from + 2] * Mth.RAD_TO_DEG) * Mth.DEG_TO_RAD;
     }
 }

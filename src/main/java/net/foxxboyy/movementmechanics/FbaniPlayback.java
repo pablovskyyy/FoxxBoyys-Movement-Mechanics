@@ -96,6 +96,12 @@ public final class FbaniPlayback {
         MovementPackets.CoverPacket cover = MovementPackets.CoverPacket.of(player);
         FbaniTool.reset(player);
 
+        EmotePacket.Playing emote = EmotePacket.playing(player.getUUID());
+        if (emote != null) {
+            applyEmote(player, emote, parts, age);
+            return true;
+        }
+
         boolean shortWall = cover != null && !cover.peeking() && cover.kind() == MovementPackets.CoverPacket.LOW;
         FbaniAnimation held = HeldAnimations.find(player, chosen);
         if (chosen == null && !shortWall && held == null) {
@@ -147,7 +153,7 @@ public final class FbaniPlayback {
                 boolean arm = p == 2 || p == 3;
 
                 boolean keepAim = arm && !attack && action != FbaniAction.EAT && !flopping && (armsBusy
-                        || hooked && p == (player.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT ? 2 : 3));
+                        || hooked && p == (GrappleClient.ropeArm(player) == net.minecraft.world.entity.HumanoidArm.RIGHT ? 2 : 3));
                 float lookX = 0.0F;
                 float lookY = 0.0F;
                 if (p == 0 && !flopping) {
@@ -172,6 +178,21 @@ public final class FbaniPlayback {
             changed |= applyHeld(player, held, parts, age, headYaw, headPitch, hooked);
         }
         return changed;
+    }
+
+    /** An emote takes the whole body, over anything chosen for an action or a held item. It loops. */
+    private static void applyEmote(Player player, EmotePacket.Playing emote, ModelPart[] parts, float age) {
+        if (emote.start < 0.0F || emote.start > age) {
+            emote.start = age;
+        }
+        FbaniAnimation animation = emote.animation;
+        int length = animation.lastTick();
+        animation.sample(length == 0 ? 0.0F : (age - emote.start) * animation.speed % length, POSE);
+        for (int p = 0; p < parts.length; p++) {
+            FbaniRig.place(parts[p], p, POSE, 0.0F, 0.0F);
+            blend(parts[p], 1.0F, true);
+        }
+        FbaniTool.blend(player, POSE, 1.0F);
     }
 
     private static final Map<FbaniAnimation, Integer> MOVED = new WeakHashMap<>();
@@ -213,7 +234,8 @@ public final class FbaniPlayback {
         boolean changed = false;
         for (int p = 0; p < parts.length; p++) {
             boolean arm = p == 2 || p == 3;
-            if ((moved & 1 << p) == 0 || arm && (armsBusy || hooked && p == (left ? 3 : 2))) {
+            if ((moved & 1 << p) == 0 || arm && (armsBusy || hooked && p == (GrappleClient.ropeArm(player)
+                    == net.minecraft.world.entity.HumanoidArm.LEFT ? 3 : 2))) {
                 continue;
             }
             ModelPart part = parts[p];

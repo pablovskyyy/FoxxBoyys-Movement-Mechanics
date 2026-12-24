@@ -181,7 +181,19 @@ public class GrappleClient {
     }
 
     public static boolean holdingHook(Player player) {
-        return player != null && isHookKind(player.getMainHandItem());
+        return player != null && (isHookKind(player.getMainHandItem()) || hookInOffhand(player));
+    }
+
+    /** The off hand hook grapples but never slices. A hook in the main hand comes first. */
+    public static boolean hookInOffhand(Player player) {
+        return !isHookKind(player.getMainHandItem())
+                && player.getOffhandItem().getItem() instanceof ModItems.GrappleItem;
+    }
+
+    public static HumanoidArm ropeArm(Player player) {
+        // A gun keeps the main hand, so the other one holds the rope
+        return hookInOffhand(player) || GunCompat.holdingGun(player)
+                ? player.getMainArm().getOpposite() : player.getMainArm();
     }
 
     public static boolean isRemotePlayerHooked(int playerId) {
@@ -240,7 +252,7 @@ public class GrappleClient {
 
     public static boolean canSlice(LocalPlayer player, Entity target) {
         if (player == null || target == null || !target.isAlive() || !configLoaded()
-                || GrappleStyle.current() != GrappleStyle.KATANA) {
+                || GrappleStyle.current() != GrappleStyle.KATANA || hookInOffhand(player)) {
             return false;
         }
         if (center(player).distanceToSqr(entityAnchor(target)) > GRAPPLE_SLICE_MAX_DISTANCE * GRAPPLE_SLICE_MAX_DISTANCE) {
@@ -256,7 +268,9 @@ public class GrappleClient {
         }
 
         LocalPlayer player = Minecraft.getInstance().player;
-        if (player != null && holdingHook(player)) {
+        // With the hook in the off hand, the main hand's item keeps its own use
+        if (player != null && holdingHook(player)
+                && (!hookInOffhand(player) || event.getHand() == InteractionHand.OFF_HAND)) {
             event.setCanceled(true);
             event.setSwingHand(false);
         }
@@ -442,9 +456,6 @@ public class GrappleClient {
         GrapplePackets.GrappleSwapPacket.send(toSword, currentSpeed(player));
     }
 
-    private static final long PREVIEW_NANOS = 16_000_000L;
-    private static long previewAt;
-
     private static void updatePreview(Minecraft mc, LocalPlayer player, Camera camera, float partial) {
         if (hooked || pendingHook) {
             return;
@@ -453,12 +464,6 @@ public class GrappleClient {
             preview = null;
             return;
         }
-
-        long now = System.nanoTime();
-        if (now - previewAt < PREVIEW_NANOS) {
-            return;
-        }
-        previewAt = now;
 
         boolean firstPerson = mc.options.getCameraType().isFirstPerson();
         Vec3 eye = firstPerson ? camera.getPosition() : player.getEyePosition(partial);
@@ -1658,7 +1663,7 @@ public class GrappleClient {
         if (mc.options.getCameraType().isFirstPerson()) {
             Vec3 look = player.getViewVector(partial);
             Vector3f left = camera.getLeftVector();
-            double side = player.getMainArm() == HumanoidArm.LEFT ? 1.0 : -1.0;
+            double side = ropeArm(player) == HumanoidArm.LEFT ? 1.0 : -1.0;
 
             return cam
                     .add(look.scale(0.55))
@@ -1693,7 +1698,7 @@ public class GrappleClient {
 
     public static Vec3 shoulder(Player player, float partial) {
         float yaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot) * Mth.DEG_TO_RAD;
-        double side = player.getMainArm() == HumanoidArm.LEFT ? -0.31 : 0.31;
+        double side = ropeArm(player) == HumanoidArm.LEFT ? -0.31 : 0.31;
         double height = player.isCrouching() ? 1.1 : 1.3;
         float pitch = SlideAnimation.bodyPitch(player);
         double up = (height - 0.7) * Mth.cos(pitch);

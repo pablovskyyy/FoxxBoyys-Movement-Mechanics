@@ -469,7 +469,15 @@ public class SlideClient {
             stepOverLedge(player, player.getDeltaMovement());
         }
 
-        if (Config.AUTO_SPRINT.get()
+        // Point Blank is closed source, so sprinting just stops while its trigger or sights are held
+        boolean pointBlankBusy = Config.mode() == MovementMode.KARLSON && mc.screen == null
+                && (mc.options.keyAttack.isDown() || mc.options.keyUse.isDown())
+                && GunCompat.isPointBlankGun(player.getMainHandItem());
+        if (pointBlankBusy) {
+            player.setSprinting(false);
+        }
+
+        if (Config.AUTO_SPRINT.get() && !pointBlankBusy
                 && mc.screen == null
                 && mc.options.keyUp.isDown()
                 && !player.isSprinting()

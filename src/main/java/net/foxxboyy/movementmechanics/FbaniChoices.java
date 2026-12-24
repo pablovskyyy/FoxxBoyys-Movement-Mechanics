@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -38,21 +39,45 @@ public final class FbaniChoices {
         return file(action) != null && LOADED[action.ordinal()] == null;
     }
 
+    /** A saved .fbani, or null for the default. */
     static String choose(FbaniAction action, Path file) {
+        if (file == null) {
+            return set(action, null, null);
+        }
+        try {
+            return set(action, file.getFileName().toString(), FbaniAnimation.load(file));
+        } catch (IOException e) {
+            return "Can't open: " + e.getMessage();
+        }
+    }
+
+    /** One animation of another format's file. Only where it came from is remembered. */
+    static String chooseImport(FbaniAction action, Path file, AnimationImport.Imported imported) {
+        return set(action, reference(file, imported), imported.animation());
+    }
+
+    /** How an animation inside another format's file is written down. */
+    static String reference(Path file, AnimationImport.Imported imported) {
+        String from = FMLPaths.GAMEDIR.get().relativize(file).toString().replace('\\', '/');
+        return from + "|" + imported.name();
+    }
+
+    /** The name to show for a choice. */
+    static String label(String choice) {
+        int bar = choice.indexOf('|');
+        if (bar >= 0) {
+            return choice.substring(bar + 1);
+        }
+        return choice.substring(0, choice.length() - FbaniAnimation.EXTENSION.length());
+    }
+
+    private static String set(FbaniAction action, String choice, FbaniAnimation animation) {
         read();
         int i = action.ordinal();
-        FbaniAnimation animation = null;
-        if (file != null) {
-            try {
-                animation = FbaniAnimation.load(file);
-            } catch (IOException e) {
-                return "Can't open: " + e.getMessage();
-            }
-            if (animation.write().length() > FbaniPacket.MAX_TEXT) {
-                return "Too many keyframes to share in multiplayer";
-            }
+        if (animation != null && animation.write().length() > FbaniPacket.MAX_TEXT) {
+            return "Too many keyframes to share in multiplayer";
         }
-        FILES[i] = file == null ? null : file.getFileName().toString();
+        FILES[i] = choice;
         LOADED[i] = animation;
         changed();
         send(i);
@@ -70,13 +95,41 @@ public final class FbaniChoices {
         }
     }
 
-    private static FbaniAnimation load(String fileName) {
+    static FbaniAnimation load(String choice) {
         try {
-            FbaniAnimation animation = FbaniAnimation.load(AnimationEditorScreen.saveFolder().resolve(fileName));
-            return animation.write().length() > FbaniPacket.MAX_TEXT ? null : animation;
-        } catch (IOException e) {
+            int bar = choice.indexOf('|');
+            FbaniAnimation animation = null;
+            if (bar < 0) {
+                animation = FbaniAnimation.load(AnimationEditorScreen.saveFolder().resolve(choice));
+            } else {
+                List<AnimationImport.Imported> found =
+                        AnimationImport.load(FMLPaths.GAMEDIR.get().resolve(choice.substring(0, bar)));
+                for (AnimationImport.Imported one : found) {
+                    if (found.size() == 1 || one.name().equals(choice.substring(bar + 1))) {
+                        animation = one.animation();
+                        break;
+                    }
+                }
+            }
+            if (animation == null || animation.write().length() > FbaniPacket.MAX_TEXT) {
+                FoxxBoyysMovementMechanics.LOGGER.error("Animation {} is gone or too long", choice);
+                return null;
+            }
+            return animation;
+        } catch (IOException | java.nio.file.InvalidPathException e) {
+            FoxxBoyysMovementMechanics.LOGGER.error("Could not load animation {}", choice, e);
             return null;
         }
+    }
+
+    /** Whether a line of choices.txt names something this can load, inside the game folder. */
+    static boolean valid(String choice) {
+        int bar = choice.indexOf('|');
+        if (bar < 0) {
+            return choice.endsWith(FbaniAnimation.EXTENSION) && !choice.contains("/") && !choice.contains("\\");
+        }
+        String path = choice.substring(0, bar);
+        return AnimationImport.handles(path) && !path.startsWith("/") && !path.contains("..") && !path.contains(":");
     }
 
     private static void changed() {
@@ -109,7 +162,7 @@ public final class FbaniChoices {
                             && (action == FbaniAction.COVER_TALL_IDLE || action == FbaniAction.COVER_TALL_WALK)) {
                         String name = line.substring(equals + 1).strip();
 
-                        if (name.endsWith(FbaniAnimation.EXTENSION) && !name.contains("/") && !name.contains("\\")) {
+                        if (valid(name)) {
                             FILES[action.ordinal()] = name;
                             LOADED[action.ordinal()] = load(name);
                         }
@@ -149,6 +202,11 @@ public final class FbaniChoices {
 
     @SubscribeEvent
     public static void onLogin(ClientPlayerNetworkEvent.LoggingIn event) {
+        // Read again on every join, so what plays is what is on disk now
+        read = false;
+        java.util.Arrays.fill(FILES, null);
+        java.util.Arrays.fill(LOADED, null);
+        any = false;
         read();
         for (int i = 0; i < COUNT; i++) {
             if (LOADED[i] != null) {

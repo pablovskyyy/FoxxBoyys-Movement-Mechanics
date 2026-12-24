@@ -47,6 +47,8 @@ public class AnimationEditorScreen extends Screen {
     private static final String[] CHANNEL_NAMES = {"X", "Y", "Z", "Right", "Up", "Forward"};
     private static final int UNDO_LIMIT = 100;
     private static final int DRAG_NONE = 0, DRAG_VIEW = 1, DRAG_TIME = 2, DRAG_KEY = 3;
+    private static final String[] LAYER_NAMES = {"Head", "Body", "R arm", "L arm", "R leg", "L leg", "Tool"};
+    private static final int ROW = 8, TIMELINE_HEIGHT = ROW * 7, TIMELINE_LEFT = 84, LABEL_WIDTH = 30;
 
     private final Screen parent;
 
@@ -62,23 +64,38 @@ public class AnimationEditorScreen extends Screen {
     private boolean loop = true;
     private long lastFrame;
     private int selected = 2;
+    private static final int FLASH_HOLD = 400, FLASH_FADE = 600;
+    /** When a part was last clicked; its highlight holds, then fades. */
+    private long flashStart;
     private float[] clipboard;
     private boolean editPending;
     private float yaw = 25.0F, pitch = 10.0F, zoom = 1.0F;
     private int drag = DRAG_NONE;
+    /** Where the view was pressed: letting go close to here is a click, further away was a turn. */
+    private double pressX, pressY;
     private int dragTick;
+    /** The layers whose keys are being dragged. */
+    private int dragParts;
     private String status = "";
     private long statusSince;
     private int statusHold;
     private static final int STATUS_FADE = 800;
     private boolean mirror;
-    private static final int TEST_OFF = 0, TEST_WALK = 1, TEST_RUN = 2;
+    private static final int TEST_OFF = 0, TEST_WALK = 1, TEST_RUN = 2, TEST_LADDER = 3;
+    /** Forward or up; everything rewound, or climbing down; moving back with the animation playing normally. */
+    private static final int AHEAD = 0, REWOUND = 1, WALK_BACKWARDS = 2;
+    /** Vanilla ladder speeds in blocks a tick, and the animation ticks a climbed block plays in game. */
+    private static final float CLIMB_UP_SPEED = 2.35F / 20.0F, CLIMB_DOWN_SPEED = 3.0F / 20.0F;
+    private static final float TICKS_PER_CLIMBED_BLOCK = 12.0F;
 
     private static final float PIXELS_PER_BLOCK = 16.0F / 0.9375F;
     private int walkTest = TEST_OFF;
     private long testStart;
     private float yawBeforeTest, pitchBeforeTest;
     private Button testButton;
+    private Button ladderButton;
+    private Button directionButton;
+    private int direction = AHEAD;
 
     private static final String[] PROPS = {"none", "block", "wall"};
     private static final String[] SIDES = {"front", "right", "back", "left"};
@@ -135,7 +152,8 @@ public class AnimationEditorScreen extends Screen {
         x = topButton(x, 46, "Folder", this::openFolder);
         x = topButton(x, 34, "Save", this::save);
         x = topButton(x, 34, "Open", () -> confirmDiscard(() -> minecraft.setScreen(
-                new FbaniScreens.Picker(this, "Open animation", false, this::load))));
+                new FbaniScreens.Picker(this, "Open animation", false, this::load,
+                (from, imported) -> loadImport(imported)))));
         x = topButton(x, 34, "New", () -> confirmDiscard(this::newDocument));
         topButton(x, 46, "Actions", () -> {
             setPlaying(false);
@@ -144,7 +162,10 @@ public class AnimationEditorScreen extends Screen {
 
         for (int i = 0; i < PART_NAMES.length; i++) {
             int part = i;
-            partButtons[i] = button(4, 28 + i * 13, 76, 12, PART_NAMES[i], () -> select(part));
+            partButtons[i] = button(4, 28 + i * 13, 76, 12, PART_NAMES[i], () -> {
+                select(part);
+                flash();
+            });
         }
         toolButton = button(4, 120, 76, 12, toolLabel(), () -> holdTool((tool + 1) % TOOLS.length));
         button(4, 133, 37, 12, "Copy", this::copyPose);
@@ -181,6 +202,12 @@ public class AnimationEditorScreen extends Screen {
             viewPanel = !viewPanel;
             rebuildWidgets();
         });
+
+        // Drawn by render() after the model, which would otherwise cover them
+        ladderButton = addWidget(Button.builder(Component.literal(ladderLabel()), b -> toggleLadderTest())
+                .bounds(viewRight() - 68, viewBottom() - 28, 66, 12).build());
+        directionButton = addWidget(Button.builder(Component.literal(directionLabel()), b -> cycleDirection())
+                .bounds(viewRight() - 68, viewBottom() - 14, 66, 12).build());
 
         int y = height - 24;
         int left = Math.max(4, (width - 278) / 2);
@@ -261,7 +288,7 @@ public class AnimationEditorScreen extends Screen {
         animation.sample(time, pose);
         if (pose[index] != value) {
             changing();
-            animation.keyAt(currentTick()).pose[index] = value;
+            animation.keyAt(currentTick(), 1 << selected).pose[index] = value;
             mirrorSelected();
         }
     }
@@ -279,13 +306,18 @@ public class AnimationEditorScreen extends Screen {
         if (!mirror || other < 0) {
             return;
         }
+        // The partner's layer gets a key wherever this one has one, so the two move alike
+        if (animation.keyed(currentTick(), 1 << selected) != 0 && animation.keyed(currentTick(), 1 << other) == 0) {
+            changing();
+            animation.keyAt(currentTick(), 1 << other);
+        }
         animation.sample(time, pose);
         for (int c = 0; c < FbaniAnimation.CHANNELS; c++) {
             float wanted = FbaniAnimation.mirrored(c, pose[selected * FbaniAnimation.CHANNELS + c]);
             int index = other * FbaniAnimation.CHANNELS + c;
             if (pose[index] != wanted) {
                 changing();
-                animation.keyAt(currentTick()).pose[index] = wanted;
+                animation.keyAt(currentTick(), 1 << other).pose[index] = wanted;
             }
         }
     }
@@ -325,26 +357,38 @@ public class AnimationEditorScreen extends Screen {
         }
         float[] best = toA <= toB ? a : b;
         changing();
-        float[] key = animation.keyAt(currentTick()).pose;
+        float[] key = animation.keyAt(currentTick(), 1 << selected).pose;
         for (int i = 0; i < 3; i++) {
             key[base + i] = FbaniAnimation.limit(base + i, net.minecraft.util.Mth.wrapDegrees(best[i]));
         }
         mirrorSelected();
     }
 
+    /** The layers a key command works on: the selected one, its partner with Mirror, or all with Shift. */
+    private int keyParts() {
+        if (hasShiftDown()) {
+            return FbaniAnimation.ALL_PARTS;
+        }
+        int other = FbaniAnimation.partner(selected);
+        return 1 << selected | (mirror && other >= 0 ? 1 << other : 0);
+    }
+
     private void addKey() {
         beginEdit();
-        if (animation.find(currentTick()) < 0) {
+        int wanted = keyParts();
+        if (animation.keyed(currentTick(), wanted) != wanted) {
             changing();
-            animation.keyAt(currentTick());
+            animation.keyAt(currentTick(), wanted);
         }
     }
 
     private void deleteKey() {
         beginEdit();
-        if (animation.keys().size() > 1 && animation.find(currentTick()) >= 0) {
+        int found = animation.keyed(currentTick(), keyParts());
+        boolean last = animation.keys().size() == 1 && animation.keyed(currentTick(), ~found) == 0;
+        if (found != 0 && !last) {
             changing();
-            animation.remove(currentTick());
+            animation.remove(currentTick(), found);
         }
     }
 
@@ -390,12 +434,19 @@ public class AnimationEditorScreen extends Screen {
         }
     }
 
+    private void flash() {
+        flashStart = Util.getMillis();
+    }
+
+    /** To the next key on the selected layer, or on any layer with Shift. */
     private void jumpKey(int direction) {
         setPlaying(false);
-        int index = animation.find(currentTick());
-        int next = index >= 0 ? index + direction : -index - 1 + (direction > 0 ? 0 : -1);
-        if (next >= 0 && next < animation.keys().size()) {
-            time = animation.keys().get(next).tick;
+        int wanted = hasShiftDown() ? FbaniAnimation.ALL_PARTS : 1 << selected;
+        for (int tick = currentTick() + direction; tick >= 0 && tick <= FbaniAnimation.MAX_TICK; tick += direction) {
+            if (animation.keyed(tick, wanted) != 0) {
+                time = tick;
+                return;
+            }
         }
     }
 
@@ -419,7 +470,7 @@ public class AnimationEditorScreen extends Screen {
             walkTest = TEST_OFF;
             yaw = yawBeforeTest;
             pitch = pitchBeforeTest;
-            testButton.setMessage(Component.literal(testLabel()));
+            updateTestLabels();
         }
         playing = value;
         lastFrame = Util.getMillis();
@@ -437,6 +488,18 @@ public class AnimationEditorScreen extends Screen {
             setPlaying(false);
             return;
         }
+        startTest(walkTest == TEST_WALK ? TEST_RUN : TEST_WALK);
+    }
+
+    private void toggleLadderTest() {
+        if (walkTest == TEST_LADDER) {
+            setPlaying(false);
+            return;
+        }
+        startTest(TEST_LADDER);
+    }
+
+    private void startTest(int test) {
         if (animation.lastTick() == 0) {
             showStatus("Add a second key first");
             return;
@@ -444,13 +507,53 @@ public class AnimationEditorScreen extends Screen {
         if (walkTest == TEST_OFF) {
             yawBeforeTest = yaw;
             pitchBeforeTest = pitch;
-            yaw = 90.0F;
-            pitch = 10.0F;
             setPlaying(true);
         }
-        walkTest++;
+        // Walking is seen from the side, climbing from behind and to the side so the ladder is not in the way
+        if (walkTest == TEST_OFF || walkTest == TEST_LADDER || test == TEST_LADDER) {
+            yaw = test == TEST_LADDER ? 130.0F : 90.0F;
+            pitch = 10.0F;
+        }
+        walkTest = test;
         testStart = Util.getMillis();
+        updateTestLabels();
+    }
+
+    private void cycleDirection() {
+        if (walkTest == TEST_LADDER) {
+            direction = direction == AHEAD ? REWOUND : AHEAD;
+        } else {
+            direction = (direction + 1) % 3;
+        }
+        testStart = Util.getMillis();
+        updateTestLabels();
+    }
+
+    private String ladderLabel() {
+        return walkTest == TEST_LADDER ? "Climbing" : "Ladder test";
+    }
+
+    private String directionLabel() {
+        if (walkTest == TEST_LADDER) {
+            return direction == AHEAD ? "Up" : "Down";
+        }
+        return direction == AHEAD ? "Forward" : direction == REWOUND ? "Reversed" : "Walk back";
+    }
+
+    private void updateTestLabels() {
         testButton.setMessage(Component.literal(testLabel()));
+        ladderButton.setMessage(Component.literal(ladderLabel()));
+        directionButton.setMessage(Component.literal(directionLabel()));
+    }
+
+    /** How far the climb in the ladder test has got, in blocks; going down counts below zero. */
+    private float climbedBlocks() {
+        float ticks = (Util.getMillis() - testStart) / 50.0F;
+        return ticks * (direction == AHEAD ? CLIMB_UP_SPEED : -CLIMB_DOWN_SPEED);
+    }
+
+    private static float wrap(float value, float size) {
+        return (value % size + size) % size;
     }
 
     private void changeSpeed(int direction) {
@@ -517,7 +620,18 @@ public class AnimationEditorScreen extends Screen {
         long now = Util.getMillis();
         if (walkTest != TEST_OFF) {
             int last = animation.lastTick();
-            time = last == 0 ? 0.0F : (now - testStart) / 50.0F * animation.speed % last;
+            if (last == 0) {
+                time = 0.0F;
+                return;
+            }
+            float played;
+            if (walkTest == TEST_LADDER) {
+                played = climbedBlocks() * TICKS_PER_CLIMBED_BLOCK;
+            } else {
+                float ticks = (now - testStart) / 50.0F;
+                played = direction == REWOUND ? -ticks : ticks;
+            }
+            time = wrap(played * animation.speed, last);
             return;
         }
         time += (now - lastFrame) / 50.0F * animation.speed;
@@ -571,14 +685,18 @@ public class AnimationEditorScreen extends Screen {
 
     private void save() {
         Path file = saveFolder().resolve(FbaniAnimation.fileName(name));
-        if (Files.exists(file) && !file.equals(openFile)) {
+        if (Files.exists(file)) {
+            setPlaying(false);
+            String warning = file.equals(openFile)
+                    ? "The saved version will be replaced. This cannot be undone."
+                    : "A different animation already has this name. It will be lost.";
             minecraft.setScreen(new ConfirmScreen(yes -> {
                 if (yes) {
                     write(file);
                 }
                 minecraft.setScreen(this);
-            }, Component.literal("Replace " + file.getFileName() + "?"),
-                    Component.literal("A different animation already has this name.")));
+            }, Component.literal("Warning: overwrite " + file.getFileName() + "?"), Component.literal(warning),
+                    Component.literal("Yes, I'm sure"), Component.literal("Cancel")));
         } else {
             write(file);
         }
@@ -600,6 +718,7 @@ public class AnimationEditorScreen extends Screen {
     private void load(Path file) {
         try {
             animation = FbaniAnimation.load(file);
+            animation.trimLayers();
             undo.clear();
             String fileName = file.getFileName().toString();
             name = fileName.substring(0, fileName.length() - FbaniAnimation.EXTENSION.length());
@@ -612,6 +731,19 @@ public class AnimationEditorScreen extends Screen {
             FoxxBoyysMovementMechanics.LOGGER.error("Could not open {}", file, e);
             showError("Can't open: " + e.getMessage());
         }
+    }
+
+    /** Another format, converted. No file is written until Save. */
+    private void loadImport(AnimationImport.Imported imported) {
+        animation = imported.animation();
+        animation.trimLayers();
+        undo.clear();
+        name = imported.name();
+        openFile = null;
+        dirty = true;
+        length = Math.max(20, animation.lastTick());
+        time = 0.0F;
+        showStatus("Imported " + name + ", not saved yet");
     }
 
     private void openFolder() {
@@ -648,16 +780,28 @@ public class AnimationEditorScreen extends Screen {
         return width - 108;
     }
 
+    private int timelineTop() {
+        return height - 28 - TIMELINE_HEIGHT;
+    }
+
     private int viewBottom() {
-        return height - 50;
+        return timelineTop() - 4;
+    }
+
+    private int trackStart() {
+        return TIMELINE_LEFT + LABEL_WIDTH + 3;
+    }
+
+    private int trackWidth() {
+        return Math.max(1, viewRight() - 3 - trackStart());
     }
 
     private int timelineX(float tick) {
-        return 8 + Math.round((width - 16) * tick / length);
+        return trackStart() + Math.round(trackWidth() * tick / length);
     }
 
     private int tickAtX(double x) {
-        double tick = (x - 8) * length / (width - 16);
+        double tick = (x - trackStart()) * length / trackWidth();
         return (int) Math.max(0, Math.min(length, Math.round(tick)));
     }
 
@@ -679,6 +823,8 @@ public class AnimationEditorScreen extends Screen {
         PoseStack stack = graphics.pose();
         stack.pushPose();
         stack.translate(0.0F, 0.0F, 2500.0F);
+        ladderButton.render(graphics, mouseX, mouseY, partialTick);
+        directionButton.render(graphics, mouseX, mouseY, partialTick);
         drawStatus(graphics);
         String info = "Tick " + FbaniAnimation.number(Math.round(time)) + " / " + length
                 + (dirty ? "  (unsaved)" : "");
@@ -711,16 +857,119 @@ public class AnimationEditorScreen extends Screen {
             drawTool(graphics);
         }
         graphics.flush();
+        drawFlash(graphics);
 
-        if (floor && pitch >= 0.0F) {
-            drawFloor(graphics);
-        }
-        if (prop != 0) {
-            drawProp(graphics);
+        if (walkTest == TEST_LADDER) {
+            drawLadder(graphics);
+        } else {
+            if (floor && pitch >= 0.0F) {
+                drawFloor(graphics);
+            }
+            if (prop != 0) {
+                drawProp(graphics);
+            }
         }
         stack.popPose();
         Lighting.setupFor3DItems();
         graphics.disableScissor();
+    }
+
+    /** The part drawn under this point of the view, or -1. The body's parts win over the tool. */
+    private int partAt(double x, double y) {
+        int left = 84, top = 28, right = viewRight(), bottom = viewBottom();
+        // The same placing as drawModel, so the hit boxes sit where the model is seen
+        PoseStack stack = new PoseStack();
+        stack.translate((left + right) / 2.0F, (top + bottom) / 2.0F, 1000.0F);
+        float scale = (bottom - top) / 3.0F * zoom;
+        stack.scale(scale, scale, -scale);
+        stack.mulPose(Axis.XP.rotationDegrees(pitch));
+        stack.mulPose(Axis.YP.rotationDegrees(yaw));
+        stack.translate(0.0F, -0.5F, 0.0F);
+
+        int[] hit = {-1};
+        float[] nearest = {Float.MAX_VALUE};
+        for (int i = 0; i < parts.length; i++) {
+            int part = i;
+            parts[i].visit(stack, (pose, path, index, cube) -> {
+                float distance = rayHit(pose.pose(), x, y,
+                        new org.joml.Vector3f(cube.minX, cube.minY, cube.minZ).div(16.0F),
+                        new org.joml.Vector3f(cube.maxX, cube.maxY, cube.maxZ).div(16.0F));
+                if (distance < nearest[0]) {
+                    nearest[0] = distance;
+                    hit[0] = part;
+                }
+            });
+        }
+        if (hit[0] < 0 && !toolStack.isEmpty()) {
+            placeTool(stack);
+            float distance = rayHit(stack.last().pose(), x, y,
+                    new org.joml.Vector3f(0.0F, 0.0F, 7.0F / 16.0F), new org.joml.Vector3f(1.0F, 1.0F, 9.0F / 16.0F));
+            if (distance < Float.MAX_VALUE) {
+                return FbaniAnimation.TOOL;
+            }
+        }
+        return hit[0];
+    }
+
+    /** The same steps as drawTool, then the item model's own placing. */
+    private void placeTool(PoseStack stack) {
+        model.translateToHand(HumanoidArm.RIGHT, stack);
+        FbaniTool.apply(pose, stack);
+        stack.mulPose(Axis.XP.rotationDegrees(-90.0F));
+        stack.mulPose(Axis.YP.rotationDegrees(180.0F));
+        stack.translate(1.0F / 16.0F, 0.125F, -0.625F);
+        Minecraft.getInstance().getItemRenderer().getModel(toolStack, null, null, 0).getTransforms()
+                .getTransform(ItemDisplayContext.THIRD_PERSON_RIGHT_HAND).apply(false, stack);
+        stack.translate(-0.5F, -0.5F, -0.5F);
+    }
+
+    /** A see-through shell over the part that was just clicked. */
+    private void drawFlash(GuiGraphics graphics) {
+        long left = FLASH_HOLD + FLASH_FADE - (Util.getMillis() - flashStart);
+        if (left <= 0) {
+            return;
+        }
+        int alpha = (int) (150 * Math.min(left, FLASH_FADE) / FLASH_FADE);
+        if (alpha <= 0) {
+            return;
+        }
+        int color = alpha << 24 | 0xFFFF55;
+        VertexConsumer buffer = graphics.bufferSource().getBuffer(RenderType.debugQuads());
+        PoseStack stack = graphics.pose();
+        if (selected < parts.length) {
+            // Just outside the skin's outer layer; the hat stands further out than the rest
+            float grow = (selected == 0 ? 0.6F : 0.35F) / 16.0F;
+            parts[selected].visit(stack, (placed, path, index, cube) -> box(buffer, placed.pose(),
+                    cube.minX / 16.0F - grow, cube.minY / 16.0F - grow, cube.minZ / 16.0F - grow,
+                    cube.maxX / 16.0F + grow, cube.maxY / 16.0F + grow, cube.maxZ / 16.0F + grow, color));
+        } else if (!toolStack.isEmpty()) {
+            stack.pushPose();
+            placeTool(stack);
+            box(buffer, stack.last().pose(), 0.0F, 0.0F, 7.0F / 16.0F, 1.0F, 1.0F, 9.0F / 16.0F, color);
+            stack.popPose();
+        }
+        graphics.flush();
+    }
+
+    private static void box(VertexConsumer buffer, org.joml.Matrix4f matrix, float x0, float y0, float z0,
+                            float x1, float y1, float z1, int color) {
+        int[][] faces = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}};
+        for (int[] face : faces) {
+            for (int corner : face) {
+                buffer.addVertex(matrix, (corner & 1) == 0 ? x0 : x1, (corner & 2) == 0 ? y0 : y1,
+                        (corner & 4) == 0 ? z0 : z1).setColor(color);
+            }
+        }
+    }
+
+    /** How far into the screen a box is under this point, or MAX_VALUE if it isn't there. */
+    private static float rayHit(org.joml.Matrix4f placed, double x, double y,
+                                org.joml.Vector3f min, org.joml.Vector3f max) {
+        org.joml.Matrix4f back = new org.joml.Matrix4f(placed).invert();
+        org.joml.Vector3f from = back.transformPosition(new org.joml.Vector3f((float) x, (float) y, 5000.0F));
+        org.joml.Vector3f towards = back.transformDirection(new org.joml.Vector3f(0.0F, 0.0F, -1.0F));
+        org.joml.Vector2f span = new org.joml.Vector2f();
+        return org.joml.Intersectionf.intersectRayAab(from, towards, min, max, span) ? span.x : Float.MAX_VALUE;
     }
 
     private String toolLabel() {
@@ -766,7 +1015,8 @@ public class AnimationEditorScreen extends Screen {
         float moved = 0.0F;
         if (walkTest != TEST_OFF) {
             float speed = walkTest == TEST_RUN ? FbaniPlayback.RUN_SPEED : FbaniPlayback.WALK_SPEED;
-            moved = (Util.getMillis() - testStart) / 50.0F * speed * block % block;
+            float distance = (Util.getMillis() - testStart) / 50.0F * speed * block;
+            moved = wrap(direction == AHEAD ? distance : -distance, block);
         }
         float edge = 4.5F * tile;
         float y = 1.5F;
@@ -787,6 +1037,27 @@ public class AnimationEditorScreen extends Screen {
                 buffer.addVertex(matrix, x1, y, z1).setColor(color);
                 buffer.addVertex(matrix, x1, y, z0).setColor(color);
             }
+        }
+        graphics.flush();
+    }
+
+    /** A ladder against the front of the player, sliding past as they climb. */
+    private void drawLadder(GuiGraphics graphics) {
+        float block = PIXELS_PER_BLOCK / 16.0F;
+        float pixel = block / 16.0F;
+        float spacing = 4.0F * pixel;
+        float moved = wrap(climbedBlocks() * block, spacing);
+        float top = -1.5F, bottom = 2.5F;
+        // The player's hitbox is 0.6 wide, so the ladder is 0.3 of a block in front of the middle
+        float near = -0.3F * block;
+        VertexConsumer buffer = graphics.bufferSource().getBuffer(RenderType.debugQuads());
+        org.joml.Matrix4f matrix = graphics.pose().last().pose();
+        for (float y = top + moved; y < bottom; y += spacing) {
+            box(buffer, matrix, -7.0F * pixel, y, near - pixel, 7.0F * pixel, y + pixel, near, 0xFFB08850);
+        }
+        for (int side = -1; side <= 1; side += 2) {
+            float x = side * 5.0F * pixel;
+            box(buffer, matrix, x - pixel, top, near - 2.0F * pixel, x + pixel, bottom, near - pixel, 0xFF7A5A30);
         }
         graphics.flush();
     }
@@ -827,8 +1098,10 @@ public class AnimationEditorScreen extends Screen {
     }
 
     private void applyPose() {
-        float forward = walkTest == TEST_WALK ? FbaniPlayback.WALK_SPEED / FbaniPlayback.RUN_SPEED
-                : walkTest == TEST_RUN || moving == 1 ? 1.0F : moving == 2 ? -1.0F : 0.0F;
+        float way = direction == AHEAD ? 1.0F : -1.0F;
+        float forward = walkTest == TEST_WALK ? way * FbaniPlayback.WALK_SPEED / FbaniPlayback.RUN_SPEED
+                : walkTest == TEST_RUN ? way : walkTest == TEST_LADDER ? 0.0F
+                : moving == 1 ? 1.0F : moving == 2 ? -1.0F : 0.0F;
         float right = walkTest != TEST_OFF ? 0.0F : moving == 3 ? -1.0F : moving == 4 ? 1.0F : 0.0F;
         for (int i = 0; i < parts.length; i++) {
             ModelPart part = parts[i];
@@ -851,23 +1124,32 @@ public class AnimationEditorScreen extends Screen {
     }
 
     private void drawTimeline(GuiGraphics graphics) {
-        int top = height - 46, bottom = height - 28;
-        graphics.fill(4, top, width - 4, bottom, 0x90000000);
+        int top = timelineTop(), bottom = top + TIMELINE_HEIGHT;
+        graphics.fill(TIMELINE_LEFT, top, viewRight(), bottom, 0x90000000);
 
-        int step = Math.max(1, (int) Math.ceil(4.0 * length / (width - 16)));
+        int step = Math.max(1, (int) Math.ceil(4.0 * length / trackWidth()));
         if (step > 1) {
             step = (step + 4) / 5 * 5;
         }
         for (int t = 0; t <= length; t += step) {
             int x = timelineX(t);
-            graphics.fill(x, bottom - (t % 20 == 0 ? 8 : 4), x + 1, bottom, 0xFF707070);
+            graphics.fill(x, top, x + 1, bottom, t % 20 == 0 ? 0x60FFFFFF : 0x20FFFFFF);
         }
         List<FbaniAnimation.Key> keys = animation.keys();
         int current = currentTick();
-        for (int i = 0, size = keys.size(); i < size; i++) {
-            int tick = keys.get(i).tick;
-            int x = timelineX(tick);
-            graphics.fill(x - 2, top + 3, x + 3, top + 10, tick == current ? 0xFFFFFF55 : 0xFFDD8800);
+        for (int part = 0; part < LAYER_NAMES.length; part++) {
+            int y = top + part * ROW;
+            if (part == selected) {
+                graphics.fill(TIMELINE_LEFT, y, viewRight(), y + ROW, 0x40FFFFFF);
+            }
+            graphics.drawString(font, LAYER_NAMES[part], TIMELINE_LEFT + 2, y,
+                    part == selected ? 0xFFFF55 : 0xAAAAAA);
+            for (FbaniAnimation.Key key : keys) {
+                if (key.has(part)) {
+                    int x = timelineX(key.tick);
+                    graphics.fill(x - 2, y + 1, x + 3, y + 7, key.tick == current ? 0xFFFFFF55 : 0xFFDD8800);
+                }
+            }
         }
         int x = timelineX(time);
         graphics.fill(x, top, x + 1, bottom, 0xFFFFFFFF);
@@ -882,19 +1164,28 @@ public class AnimationEditorScreen extends Screen {
         if (button != 0) {
             return false;
         }
-        if (y >= height - 46 && y < height - 28) {
+        if (x >= TIMELINE_LEFT && x < viewRight() && y >= timelineTop() && y < timelineTop() + TIMELINE_HEIGHT) {
+            int part = Math.min(LAYER_NAMES.length - 1, (int) ((y - timelineTop()) / ROW));
+            if (part != selected) {
+                select(part);
+                flash();
+            }
+            if (x < TIMELINE_LEFT + LABEL_WIDTH) {
+                return true;
+            }
             int tick = tickAtX(x);
             seek(tick);
             drag = DRAG_TIME;
 
-            int reach = Math.max(1, 4 * length / (width - 16));
+            int reach = Math.max(1, 4 * length / trackWidth() + 1);
             for (int d = 0; d <= reach; d++) {
-                int near = animation.find(tick - d) >= 0 ? tick - d
-                        : animation.find(tick + d) >= 0 ? tick + d : -1;
+                int near = animation.keyed(tick - d, 1 << part) != 0 ? tick - d
+                        : animation.keyed(tick + d, 1 << part) != 0 ? tick + d : -1;
                 if (near >= 0 && Math.abs(timelineX(near) - x) <= 4) {
                     seek(near);
                     beginEdit();
                     dragTick = near;
+                    dragParts = animation.keyed(near, keyParts());
                     drag = DRAG_KEY;
                     break;
                 }
@@ -903,6 +1194,8 @@ public class AnimationEditorScreen extends Screen {
         }
         if (x >= 84 && x < viewRight() && y >= 28 && y < viewBottom()) {
             drag = DRAG_VIEW;
+            pressX = x;
+            pressY = y;
             return true;
         }
         return false;
@@ -917,9 +1210,9 @@ public class AnimationEditorScreen extends Screen {
             seek(tickAtX(x));
         } else if (drag == DRAG_KEY) {
             int to = tickAtX(x);
-            if (to != dragTick && animation.find(to) < 0) {
+            if (to != dragTick && animation.keyed(to, dragParts) == 0) {
                 changing();
-                animation.move(dragTick, to);
+                animation.move(dragTick, to, dragParts);
                 dragTick = to;
                 time = to;
             }
@@ -931,6 +1224,13 @@ public class AnimationEditorScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double x, double y, int button) {
+        if (drag == DRAG_VIEW && button == 0 && Math.abs(x - pressX) <= 3 && Math.abs(y - pressY) <= 3) {
+            int part = partAt(x, y);
+            if (part >= 0) {
+                select(part);
+                flash();
+            }
+        }
         drag = DRAG_NONE;
         return super.mouseReleased(x, y, button);
     }

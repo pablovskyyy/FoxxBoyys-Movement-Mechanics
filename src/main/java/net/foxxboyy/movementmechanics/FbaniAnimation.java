@@ -24,6 +24,9 @@ public final class FbaniAnimation {
 
     public static final int TOOL = 6;
 
+    /** A bit for every part: a key with this mask is on every layer. */
+    public static final int ALL_PARTS = (1 << PARTS.length) - 1;
+
     public static int partner(int part) {
         return part >= 2 && part < TOOL ? part ^ 1 : -1;
     }
@@ -82,10 +85,17 @@ public final class FbaniAnimation {
     public static final class Key {
         public int tick;
         public final float[] pose;
+        /** A bit for each part that has a key at this tick. The pose of the others is left at zero. */
+        public int parts;
 
-        Key(int tick, float[] pose) {
+        Key(int tick, float[] pose, int parts) {
             this.tick = tick;
             this.pose = pose;
+            this.parts = parts;
+        }
+
+        public boolean has(int part) {
+            return (parts & 1 << part) != 0;
         }
     }
 
@@ -125,13 +135,9 @@ public final class FbaniAnimation {
         return -low - 1;
     }
 
+    /** Each part is its own layer: it moves only between the keys that hold it. */
     public void sample(float time, float[] out) {
         int size = keys.size();
-        if (size == 0) {
-            java.util.Arrays.fill(out, 0.0F);
-            return;
-        }
-
         int low = 0;
         int high = size;
         while (low < high) {
@@ -142,54 +148,135 @@ public final class FbaniAnimation {
                 high = mid;
             }
         }
-        if (low == 0 || low == size) {
-            System.arraycopy(keys.get(low == 0 ? 0 : size - 1).pose, 0, out, 0, POSE_SIZE);
-            return;
-        }
-        Key before = keys.get(low - 1);
-        Key after = keys.get(low);
-        float f = (time - before.tick) / (after.tick - before.tick);
-        for (int i = 0; i < POSE_SIZE; i++) {
-            float change = after.pose[i] - before.pose[i];
-            boolean angle = isAngle(i);
-            if (angle && (change > 180.0F || change < -180.0F)) {
-                change -= Math.round(change / 360.0F) * 360.0F;
+        for (int part = 0; part < PARTS.length; part++) {
+            int earlier = low - 1;
+            while (earlier >= 0 && !keys.get(earlier).has(part)) {
+                earlier--;
             }
-            float value = before.pose[i] + change * f;
-            out[i] = angle ? value % 360.0F : value;
+            int later = low;
+            while (later < size && !keys.get(later).has(part)) {
+                later++;
+            }
+            int from = part * CHANNELS;
+            if (earlier < 0 || later >= size) {
+                int only = earlier >= 0 ? earlier : later;
+                if (only >= 0 && only < size) {
+                    System.arraycopy(keys.get(only).pose, from, out, from, CHANNELS);
+                } else {
+                    java.util.Arrays.fill(out, from, from + CHANNELS, 0.0F);
+                }
+                continue;
+            }
+            Key before = keys.get(earlier);
+            Key after = keys.get(later);
+            float f = (time - before.tick) / (after.tick - before.tick);
+            for (int i = from; i < from + CHANNELS; i++) {
+                float change = after.pose[i] - before.pose[i];
+                boolean angle = isAngle(i);
+                if (angle && (change > 180.0F || change < -180.0F)) {
+                    change -= Math.round(change / 360.0F) * 360.0F;
+                }
+                float value = before.pose[i] + change * f;
+                out[i] = angle ? value % 360.0F : value;
+            }
         }
     }
 
+    /** The key at this tick with every part on it. */
     public Key keyAt(int tick) {
+        return keyAt(tick, ALL_PARTS);
+    }
+
+    /** The key at this tick with at least these parts on it. Parts added keep the pose they had there. */
+    public Key keyAt(int tick, int mask) {
+        float[] now = new float[POSE_SIZE];
+        sample(tick, now);
         int index = find(tick);
+        Key key;
         if (index >= 0) {
-            return keys.get(index);
+            key = keys.get(index);
+        } else {
+            key = new Key(tick, new float[POSE_SIZE], 0);
+            keys.add(-index - 1, key);
         }
-        float[] pose = new float[POSE_SIZE];
-        sample(tick, pose);
-        Key key = new Key(tick, pose);
-        keys.add(-index - 1, key);
+        for (int part = 0; part < PARTS.length; part++) {
+            if ((mask & 1 << part) != 0 && !key.has(part)) {
+                System.arraycopy(now, part * CHANNELS, key.pose, part * CHANNELS, CHANNELS);
+            }
+        }
+        key.parts |= mask;
         return key;
     }
 
-    public boolean remove(int tick) {
+    /** The parts in the mask that have a key at this tick. */
+    public int keyed(int tick, int mask) {
         int index = find(tick);
-        if (index < 0) {
+        return index < 0 ? 0 : keys.get(index).parts & mask;
+    }
+
+    /** Takes these parts' keys off a tick. The last key of the animation stays. */
+    public boolean remove(int tick, int mask) {
+        int found = keyed(tick, mask);
+        if (found == 0) {
             return false;
         }
-        keys.remove(index);
+        int index = find(tick);
+        Key key = keys.get(index);
+        if (key.parts == found) {
+            if (keys.size() == 1) {
+                return false;
+            }
+            keys.remove(index);
+            return true;
+        }
+        key.parts &= ~found;
+        for (int part = 0; part < PARTS.length; part++) {
+            if ((found & 1 << part) != 0) {
+                java.util.Arrays.fill(key.pose, part * CHANNELS, (part + 1) * CHANNELS, 0.0F);
+            }
+        }
         return true;
     }
 
-    public boolean move(int from, int to) {
-        int index = find(from);
-        if (index < 0 || find(to) >= 0 || to < 0 || to > MAX_TICK) {
+    /** Moves these parts' keys from one tick to another, unless one of them already has a key there. */
+    public boolean move(int from, int to, int mask) {
+        int moving = keyed(from, mask);
+        if (moving == 0 || to < 0 || to > MAX_TICK || keyed(to, moving) != 0) {
             return false;
         }
-        Key key = keys.remove(index);
-        key.tick = to;
-        keys.add(-find(to) - 1, key);
+        float[] held = keys.get(find(from)).pose.clone();
+        Key target = keyAt(to, moving);
+        for (int part = 0; part < PARTS.length; part++) {
+            if ((moving & 1 << part) != 0) {
+                System.arraycopy(held, part * CHANNELS, target.pose, part * CHANNELS, CHANNELS);
+            }
+        }
+        // The new key is already in, so this is never the last one
+        remove(from, moving);
         return true;
+    }
+
+    /**
+     * Files without layers key every part at every tick. Parts that never leave rest are taken off,
+     * which plays the same and leaves their rows empty in the editor.
+     */
+    public void trimLayers() {
+        int used = 0;
+        for (Key key : keys) {
+            if (key.parts != ALL_PARTS) {
+                return;
+            }
+            for (int i = 0; i < POSE_SIZE; i++) {
+                if (Math.round(key.pose[i] * 100.0F) != 0) {
+                    used |= 1 << (i / CHANNELS);
+                }
+            }
+        }
+        if (used != 0) {
+            for (Key key : keys) {
+                key.parts = used;
+            }
+        }
     }
 
     public FbaniAnimation copy() {
@@ -199,7 +286,7 @@ public final class FbaniAnimation {
         copy.ownLean = ownLean;
         copy.keys.ensureCapacity(keys.size());
         for (Key key : keys) {
-            copy.keys.add(new Key(key.tick, key.pose.clone()));
+            copy.keys.add(new Key(key.tick, key.pose.clone(), key.parts));
         }
         return copy;
     }
@@ -217,6 +304,18 @@ public final class FbaniAnimation {
                 out.append("w ").append(SHORT_PARTS[part]).append(' ').append(number(sway[part])).append('\n');
             }
         }
+        // "layers" is only needed when the keys differ in which parts they hold
+        int used = 0;
+        for (Key key : keys) {
+            used |= key.parts;
+        }
+        boolean layered = false;
+        for (Key key : keys) {
+            layered |= key.parts != used;
+        }
+        if (layered) {
+            out.append("layers\n");
+        }
         for (Key key : keys) {
             out.append('k').append(key.tick).append('\n');
             for (int part = 0; part < PARTS.length; part++) {
@@ -225,7 +324,7 @@ public final class FbaniAnimation {
                 for (int i = 0; i < CHANNELS; i++) {
                     atRest &= Math.round(key.pose[base + i] * 100.0F) == 0;
                 }
-                if (atRest) {
+                if (layered ? !key.has(part) : atRest) {
                     continue;
                 }
                 out.append(SHORT_PARTS[part]);
@@ -261,6 +360,7 @@ public final class FbaniAnimation {
     public static FbaniAnimation parse(String text) throws IOException {
         FbaniAnimation animation = new FbaniAnimation();
         Key key = null;
+        boolean layered = false;
         int number = 0;
         for (String line : (Iterable<String>) text.lines()::iterator) {
             number++;
@@ -273,6 +373,10 @@ public final class FbaniAnimation {
             }
             String[] words = line.split("\\s+");
             try {
+                if (words.length == 1 && words[0].equals("layers") && key == null) {
+                    layered = true;
+                    continue;
+                }
                 if (words[0].equals("speed_reactive")) {
                     continue;
                 }
@@ -307,7 +411,7 @@ public final class FbaniAnimation {
                     if (!shortKey && words.length != 2 || tick < 0 || tick > MAX_TICK || animation.find(tick) >= 0) {
                         throw new IOException("Line " + number + ": key times are 0 to " + MAX_TICK + ", once each");
                     }
-                    key = new Key(tick, new float[POSE_SIZE]);
+                    key = new Key(tick, new float[POSE_SIZE], layered ? 0 : ALL_PARTS);
                     animation.keys.add(-animation.find(tick) - 1, key);
                     continue;
                 }
@@ -315,6 +419,7 @@ public final class FbaniAnimation {
                 if (part < 0 || key == null || words.length != 1 + CHANNELS) {
                     throw new IOException("Line " + number + ": expected a part and 6 numbers under a key");
                 }
+                key.parts |= 1 << part;
                 for (int i = 0; i < CHANNELS; i++) {
                     float value = Float.parseFloat(words[i + 1]);
                     if (!Float.isFinite(value)) {

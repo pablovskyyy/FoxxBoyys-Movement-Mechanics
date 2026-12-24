@@ -8,6 +8,8 @@ import org.joml.Vector3f;
 final class FbaniRig {
     private static final int BODY = 1;
     private static final float HIPS = 12.0F;
+    /** Vanilla moves every player's arms to this height, though the slim model is baked half a pixel lower. */
+    private static final float ARM_HEIGHT = 2.0F;
     private static final float DEG = (float) (Math.PI / 180.0);
 
     private static final Quaternionf TORSO = new Quaternionf();
@@ -53,8 +55,9 @@ final class FbaniRig {
 
         PartPose rest = part.getInitialPose();
         boolean isBody = index == BODY;
+        float restY = index == 2 || index == 3 ? ARM_HEIGHT : rest.y;
         POSITION.set(rest.x - (isBody ? 0.0F : pose[base + 3]),
-                rest.y - (isBody ? 0.0F : pose[base + 4]) - HIPS,
+                restY - (isBody ? 0.0F : pose[base + 4]) - HIPS,
                 rest.z - (isBody ? 0.0F : pose[base + 5]));
         if (turned) {
             TORSO.rotationZYX(bodyZ, bodyY, bodyX).transform(POSITION);
