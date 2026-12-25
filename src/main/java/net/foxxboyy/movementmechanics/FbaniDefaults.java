@@ -4,80 +4,67 @@ import java.io.IOException;
 
 final class FbaniDefaults {
     private static final FbaniAnimation SHORT_WALL_IDLE = parse("""
-            key 0
-            head 84 0 0 0 0 0
-            body 10 71 -17 -4.5 -8 1.5
-            right_arm 58 8 13 0 0 0
-            left_arm 110 13 14 0 0 0
-            right_leg 108 5 0 0.5 1 4.25
-            left_leg 42 -2 0 -0.25 9 5
-            key 8
-            head 86 0 0 0 0 0
-            body 11 71 -17 -4.5 -8 1.5
-            right_arm 58 8 13 0 0 0
-            left_arm 110 13 14 0 0 0
-            right_leg 107 5 0 0.5 1 4.25
-            left_leg 50 -2 0 -0.25 9 5.29
-            key 14
-            head 84 0 0 0 0 0
-            body 13 71 -17 -4.5 -8 1.5
-            right_arm 58 8 13 0 0 0
-            left_arm 110 13 14 0 0 0
-            right_leg 105 5 0 0.5 1 4.25
-            left_leg 56 -2 0 -0.25 9 5.5
-            key 16
-            head 84 0 0 0 0 0
-            body 11.8 71 -17 -4.5 -8 1.5
-            right_arm 58 8 13 0 0 0
-            left_arm 110 13 14 0 0 0
-            right_leg 106 5 0 0.5 1 4.25
-            left_leg 50.4 -2 0 -0.25 9 5.3
-            key 20
-            head 84 0 0 0 0 0
-            body 10.36 71 -17 -4.5 -8 1.5
-            right_arm 58 8 13 0 0 0
-            left_arm 110 13 14 0 0 0
-            right_leg 107.76 5 0 0.5 1 4.25
-            left_leg 43.68 -2 0 -0.25 9 5.06
+            k0
+            h -15 -90 0 0 -2 0
+            b 37 88.98 0.98 -4 -6 0
+            ra -20 -0.12 0.99 0 0 0
+            la -20 -0.56 -1.92 0 0 0
+            rl -26.62 0 0 0.33 7.5 2.23
+            ll -18.62 0 0 0.03 8.24 -2.13
             """);
 
+
     private static final FbaniAnimation SHORT_WALL_WALK = parse("""
-            key 0
-            head -37 0 0 0 0 0
-            body 10 71 -17 -4.5 -8 1.5
-            right_arm 58 8 13 0 0 0
-            left_arm 110 13 14 0 0 0
-            right_leg 93 5 0 0.5 7 4.25
-            left_leg -3 -2 0 -0.25 8.5 3.5
-            key 5
-            head -41 0 0 0 0 0
-            body 11 71 -17 -4.5 -8 1.5
-            right_arm 58 8 13 0 0 0
-            left_arm 110 13 14 0 0 0
-            right_leg 42 5 0 0.5 9.5 3.25
-            left_leg 79 -1 0 -0.25 5.75 5.29
-            key 10
-            head -16 0 0 0 0 0
-            body 13 71 -17 -4.5 -8 1.5
-            right_arm 58 8 13 0 0 0
-            left_arm 110 13 14 0 0 0
-            right_leg 101 5 0 0.5 4.75 6.75
-            left_leg -56 -2 0 -0.25 8.25 1.5
-            key 15
-            head -41 0 0 0 0 0
-            body 11 71 -17 -4.5 -8 1.5
-            right_arm 58 8 13 0 0 0
-            left_arm 110 13 14 0 0 0
-            right_leg 42 5 0 0.5 9.5 3.25
-            left_leg 79 -1 0 -0.25 5.75 5.29
-            key 20
-            head -37 0 0 0 0 0
-            body 10 71 -17 -4.5 -8 1.5
-            right_arm 58 8 13 0 0 0
-            left_arm 110 13 14 0 0 0
-            right_leg 93 5 0 0.5 7 4.25
-            left_leg -3 -2 0 -0.25 8.5 3.5
+            s 1.5
+            w ra 0.3
+            w la 0.3
+            layers
+            k0
+            h -15 -90 0 0 -2 0
+            b 37 88.98 0.98 -4 -6 0
+            ra -15.8 -0.12 0.99 0 0 0
+            la -29.59 -0.56 -1.92 0 0 0
+            rl -35.6 0 0 0.33 7.5 2.23
+            ll -9.65 0 0 0.03 8.24 -2.13
+            k3
+            ra -16.25 0.05 1.22 0 0 0
+            rl -27.2 0 0 0.33 7.5 1.25
+            ll 4.15 0 0 0.03 6.69 2.35
+            k6
+            rl -18.8 0 0 0.33 7.25 -0.42
+            ll -6.05 0 0 0.03 8.34 4.45
+            k7
+            h -14 -90 0 0 -2 0
+            k8
+            b 35.04 91.02 1.02 -3.8 -6 0
+            k9
+            ll -27.65 0 0 0.03 9.25 3.12
+            k12
+            ra -29.59 0.56 1.92 0 0 0
+            la -15.8 0.12 -0.99 0 0 0
+            rl -9.65 0 0 -0.03 8.24 -2.13
+            ll -35.6 0 0 -0.33 7.5 2.23
+            k15
+            la -15.65 -0.05 -1.22 0 0 0
+            rl 4.15 0 0 -0.03 6.69 2.35
+            ll -27.2 0 0 -0.33 7.5 1.25
+            k16
+            b 36 90 0 -4 -6 0
+            k17
+            h -12 -90 0 0 -2 0
+            k18
+            rl -6.05 0 0 -0.03 8.34 4.45
+            ll -18.8 0 0 -0.33 7.25 -0.42
+            k21
+            rl -27.65 0 0 -0.03 9.25 3.12
+            k24
+            h -15 -90 0 0 -2 0
+            b 37 88.98 0.98 -4 -6 0
+            ra -15.8 -0.12 0.99 0 0 0
+            la -29.59 -0.56 -1.92 0 0 0
+            rl -35.6 0 0 0.33 7.5 2.23
             """);
+
 
     private static final FbaniAnimation IDLE = parse("""
             s 0.2
@@ -188,6 +175,58 @@ final class FbaniDefaults {
             la -15.99 -0.56 -1.92 0 0 0
             rl -19.34 0 0 0.33 0 2.23
             ll 23.92 0 0 0.03 0.74 -2.13
+            """);
+    /** The walk, hunched over with shorter strides. */
+    private static final FbaniAnimation SNEAK_WALK = parse("""
+            s 1.5
+            w ra 0.3
+            w la 0.3
+            layers
+            k0
+            h -30 0 0 0 -1 0
+            b 29 -1.02 0.98 0 -0.5 -4
+            ra -0.8 -0.12 0.99 0 0 0
+            la -14.59 -0.56 -1.92 0 0 0
+            rl -27.6 0 0 0.33 4 2.23
+            ll -1.65 0 0 0.03 4.74 -2.13
+            k3
+            ra -1.25 0.05 1.22 0 0 0
+            rl -19.2 0 0 0.33 4 1.25
+            ll 12.15 0 0 0.03 3.19 2.35
+            k6
+            rl -10.8 0 0 0.33 3.75 -0.42
+            ll 1.95 0 0 0.03 4.84 4.45
+            k7
+            h -29 0 0 0 -1 0
+            k8
+            b 27.04 1.02 1.02 0 -0.5 -3.8
+            k9
+            ll -19.65 0 0 0.03 5.75 3.12
+            k12
+            ra -14.59 0.56 1.92 0 0 0
+            la -0.8 0.12 -0.99 0 0 0
+            rl -1.65 0 0 -0.03 4.74 -2.13
+            ll -27.6 0 0 -0.33 4 2.23
+            k15
+            la -0.65 -0.05 -1.22 0 0 0
+            rl 12.15 0 0 -0.03 3.19 2.35
+            ll -19.2 0 0 -0.33 4 1.25
+            k16
+            b 28 0 0 0 -0.5 -4
+            k17
+            h -27 0 0 0 -1 0
+            k18
+            rl 1.95 0 0 -0.03 4.84 4.45
+            ll -10.8 0 0 -0.33 3.75 -0.42
+            k21
+            rl -19.65 0 0 -0.03 5.75 3.12
+            k24
+            h -30 0 0 0 -1 0
+            b 29 -1.02 0.98 0 -0.5 -4
+            ra -0.8 -0.12 0.99 0 0 0
+            la -14.59 -0.56 -1.92 0 0 0
+            rl -27.6 0 0 0.33 4 2.23
+            ll -1.65 0 0 0.03 4.74 -2.13
             """);
 
     private static final FbaniAnimation WALK_BACK = parse("""
@@ -595,6 +634,17 @@ final class FbaniDefaults {
             left_leg -1.92 -7.38 -15.66 0 0 0
             """);
 
+    /** Vanilla's crouch, for peeking when no sneak animation is chosen. */
+    static final FbaniAnimation PEEK = parse("""
+            k0
+            h -28.6 0 0 0 0 0
+            b 28.6 0 0 0 -1.5 -4.5
+            ra -5.7 0 0 0 0 0
+            la -5.7 0 0 0 0 0
+            rl -28.6 0 0 0 1.5 0
+            ll -28.6 0 0 0 1.5 0
+            """);
+
     private FbaniDefaults() {}
 
     static FbaniAnimation get(FbaniAction action) {
@@ -602,6 +652,7 @@ final class FbaniDefaults {
             case COVER_LOW_IDLE -> SHORT_WALL_IDLE;
             case COVER_LOW_WALK -> SHORT_WALL_WALK;
             case IDLE -> IDLE;
+            case SNEAK_WALK -> SNEAK_WALK;
             case WALK -> WALK;
             case WALK_BACK -> WALK_BACK;
             case RUN -> RUN;

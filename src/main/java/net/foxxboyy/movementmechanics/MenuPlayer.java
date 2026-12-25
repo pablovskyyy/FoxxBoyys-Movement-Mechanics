@@ -262,6 +262,7 @@ final class MenuPlayer {
         return switch (action) {
             case IDLE -> onGround ? upright * (1.0F - Math.min(1.0F, limbAmount * 4.0F)) : 0.0F;
             case SNEAK -> actor.crouching ? free : 0.0F;
+            case SNEAK_WALK -> actor.crouching ? free * moving : 0.0F;
             case WALK -> actor.sprinting ? 0.0F : upright * moving * (1.0F - actor.back);
             case WALK_BACK -> upright * moving * actor.back;
             case RUN -> actor.sprinting ? upright * moving * (1.0F - actor.back) : 0.0F;

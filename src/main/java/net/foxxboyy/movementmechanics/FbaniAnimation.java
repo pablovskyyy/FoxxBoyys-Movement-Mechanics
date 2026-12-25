@@ -112,6 +112,9 @@ public final class FbaniAnimation {
 
     public boolean ownLean;
 
+    /** As an emote, the player can walk and jump while it plays. */
+    public boolean canMove;
+
     /** Looping points as set: it plays from 0, then repeats between them. An end of -1 is the last key. */
     public int loopFrom = 0;
     public int loopTo = -1;
@@ -368,6 +371,7 @@ public final class FbaniAnimation {
         System.arraycopy(sway, 0, copy.sway, 0, sway.length);
         copy.speed = speed;
         copy.ownLean = ownLean;
+        copy.canMove = canMove;
         copy.loopFrom = loopFrom;
         copy.loopTo = loopTo;
         copy.keys.ensureCapacity(keys.size());
@@ -379,6 +383,7 @@ public final class FbaniAnimation {
 
     public String write() {
         StringBuilder out = new StringBuilder(keys.size() * 96);
+        out.append(canMove ? "m=1\n" : "m=0\n");
         if (Math.round(speed * 100.0F) != 100) {
             out.append("s ").append(number(speed)).append('\n');
         }
@@ -464,6 +469,10 @@ public final class FbaniAnimation {
             try {
                 if (words.length == 1 && words[0].equals("layers") && key == null) {
                     layered = true;
+                    continue;
+                }
+                if (words.length == 1 && (words[0].equals("m=0") || words[0].equals("m=1"))) {
+                    animation.canMove = words[0].equals("m=1");
                     continue;
                 }
                 if (words[0].equals("speed_reactive")) {

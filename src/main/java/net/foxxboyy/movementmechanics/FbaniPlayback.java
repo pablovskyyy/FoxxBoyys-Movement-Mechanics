@@ -93,6 +93,65 @@ public final class FbaniPlayback {
         return ground[running ? 2 : 1];
     }
 
+    /** Eased state of the short wall pose. side runs from 1 (turned right) to -1 (left), enter from 0 to 1. */
+    private static final class LowCover {
+        float age;
+        float enter;
+        float side = 1.0F;
+        float target = 1.0F;
+        float headYaw;
+
+        /** The look, held within what the neck can turn from the way the body faces. */
+        float neckYaw() {
+            float body = 90.0F * side;
+            return body + Math.max(-70.0F, Math.min(70.0F, headYaw - body));
+        }
+    }
+
+    private static final Map<Player, LowCover> LOW_COVER = new WeakHashMap<>();
+    private static final float[] MIRRORED = new float[FbaniAnimation.POSE_SIZE];
+
+    private static LowCover lowCover(Player player, float rawYaw, float age) {
+        LowCover state = LOW_COVER.computeIfAbsent(player, p -> new LowCover());
+        float yaw = net.minecraft.util.Mth.wrapDegrees(rawYaw);
+        float passed = age - state.age;
+        boolean fresh = passed > 3.0F || passed < 0.0F;
+        state.age = age;
+        // Looking back over a shoulder turns the pose to that side
+        if (yaw < -20.0F) {
+            state.target = -1.0F;
+        } else if (yaw > 20.0F) {
+            state.target = 1.0F;
+        }
+        // Straight behind, the head stays on the side it is on
+        if (!fresh && Math.abs(yaw) > 150.0F) {
+            yaw = Math.copySign(yaw, state.headYaw);
+        }
+        float headTarget = yaw;
+        float ease = fresh ? 0.0F : 1.0F - (float) Math.exp(-passed * 0.4F);
+        if (fresh) {
+            state.enter = 0.0F;
+            state.side = state.target;
+            state.headYaw = headTarget;
+        }
+        state.enter += (1.0F - state.enter) * ease;
+        state.side += (state.target - state.side) * ease;
+        state.headYaw += (headTarget - state.headYaw) * ease;
+        return state;
+    }
+
+    private static final Map<Player, double[]> SNEAKED = new WeakHashMap<>();
+
+    /** Ground covered while sneaking, counting down when backing up. */
+    private static double sneakTicks(Player player, float age) {
+        double ground = groundTicks(player, age, false);
+        double[] sneaked = SNEAKED.computeIfAbsent(player, p -> new double[]{ground, 0.0});
+        double step = ground - sneaked[0];
+        sneaked[0] = ground;
+        sneaked[1] += SlideAnimation.backBlend(player) > 0.5F ? -step : step;
+        return sneaked[1];
+    }
+
     private static FbaniAnimation[] chosen(Player player) {
         return player == Minecraft.getInstance().player
                 ? FbaniChoices.own() : FbaniPacket.remote(player.getUUID());
@@ -122,6 +181,8 @@ public final class FbaniPlayback {
         }
 
         boolean flopping = SlideAnimation.isFlopping(player);
+        LowCover low = cover != null && !cover.peeking() && cover.kind() == MovementPackets.CoverPacket.LOW
+                ? lowCover(player, headYaw, age) : null;
 
         float coverYaw = parts[0].yRot;
         boolean hooked = GrappleClient.ropeEnd(player, 1.0F) != null;
@@ -133,6 +194,11 @@ public final class FbaniPlayback {
         for (int i = 0; i < FbaniAction.ALL.length; i++) {
             FbaniAction action = FbaniAction.ALL[i];
             FbaniAnimation animation = animation(chosen, action);
+            // Peeking out of cover looks like sneaking
+            boolean peek = action == FbaniAction.SNEAK && cover != null && cover.peeking();
+            if (peek && animation == null) {
+                animation = FbaniDefaults.PEEK;
+            }
             if (animation == null) {
                 continue;
             }
@@ -142,14 +208,14 @@ public final class FbaniPlayback {
             boolean attack = action == FbaniAction.SLASH;
             boolean coverAction = action == FbaniAction.COVER_LOW_IDLE || action == FbaniAction.COVER_LOW_WALK
                     || action == FbaniAction.COVER_TALL_IDLE || action == FbaniAction.COVER_TALL_WALK;
-            if (cover != null && !coverAction && !flopping) {
+            if (cover != null && !coverAction && !peek && !flopping) {
                 continue;
             }
             if (free < 0.0F) {
                 free = free(player, hooked);
             }
 
-            float weight = weight(action, player, cover, free, limbSwingAmount, age);
+            float weight = peek ? 1.0F : weight(action, player, cover, free, limbSwingAmount, age);
 
             if (action == FbaniAction.COVER_TALL_IDLE && animation(chosen, FbaniAction.COVER_TALL_WALK) == null) {
                 weight *= 1.0F - coverMoving(limbSwingAmount);
@@ -172,6 +238,16 @@ public final class FbaniPlayback {
                             FbaniAnimation.CHANNELS, FbaniAnimation.CHANNELS);
                 }
             }
+            boolean lowCover = action == FbaniAction.COVER_LOW_IDLE || action == FbaniAction.COVER_LOW_WALK;
+            // Turning round blends through facing forward instead of jumping to the other side
+            if (lowCover && low != null) {
+                float left = (1.0F - low.side) * 0.5F;
+                System.arraycopy(POSE, 0, MIRRORED, 0, POSE.length);
+                FbaniAnimation.mirror(MIRRORED);
+                for (int n = 0; n < POSE.length; n++) {
+                    POSE[n] += (MIRRORED[n] - POSE[n]) * left;
+                }
+            }
             for (int p = 0; p < parts.length; p++) {
                 if ((moved & 1 << p) == 0) {
                     continue;
@@ -179,7 +255,7 @@ public final class FbaniPlayback {
                 boolean arm = p == 2 || p == 3;
 
                 // The katana doesn't hold the arms still while moving on foot
-                boolean onFoot = action == FbaniAction.WALK || action == FbaniAction.WALK_BACK
+                boolean onFoot = action == FbaniAction.SNEAK_WALK || action == FbaniAction.WALK || action == FbaniAction.WALK_BACK
                         || action == FbaniAction.RUN || action == FbaniAction.JUMP || action == FbaniAction.FALL;
                 boolean busy = onFoot ? player.isUsingItem() || player.swinging : armsBusy;
                 boolean keepAim = arm && !attack && action != FbaniAction.EAT && !flopping && (busy
@@ -191,9 +267,13 @@ public final class FbaniPlayback {
                     lookY = cover != null ? coverYaw : headYaw * DEG;
                 }
                 FbaniRig.place(parts[p], p, POSE, lookX, lookY);
+                // Behind a short wall the head goes exactly where the player looks, whatever the pose does
+                if (lowCover && p == 0) {
+                    FbaniRig.ANGLES.set(lookX, low == null ? lookY : low.neckYaw() * DEG, 0.0F);
+                }
                 float[] m = movement(player, age);
                 FbaniRig.sway(p, POSE, animation.sway, m[1], m[2]);
-                blend(parts[p], weight, !keepAim);
+                blend(parts[p], lowCover && low != null ? weight * low.enter : weight, !keepAim);
             }
 
             boolean toolBusy = !attack && action != FbaniAction.EAT && !flopping && (armsBusy || hooked);
@@ -273,6 +353,8 @@ public final class FbaniPlayback {
         return switch (action) {
             case IDLE -> player.onGround() ? upright * (1.0F - Math.min(1.0F, limbSwingAmount * 4.0F)) : 0.0F;
             case SNEAK -> player.isCrouching() ? free : 0.0F;
+            case SNEAK_WALK -> player.isCrouching() && player.onGround()
+                    ? free * Math.min(1.0F, limbSwingAmount * 5.0F) : 0.0F;
             case WALK -> player.isSprinting() ? 0.0F
                     : upright * moving * (1.0F - SlideAnimation.backBlend(player));
             case WALK_BACK -> upright * moving * SlideAnimation.backBlend(player);
@@ -347,6 +429,10 @@ public final class FbaniPlayback {
 
         if (action == FbaniAction.CRAWL || action == FbaniAction.GAP_CRAWL) {
             return looping(action, animation, player, limbSwing * 3.6F * speed, age);
+        }
+        // Crouching covers little ground, so the steps are sped up to match
+        if (action == FbaniAction.SNEAK_WALK) {
+            return animation.cycled(sneakTicks(player, age) * 2.0 * speed);
         }
         boolean onWall = action == FbaniAction.WALL_LEFT || action == FbaniAction.WALL_RIGHT;
         if (action == FbaniAction.WALK || action == FbaniAction.WALK_BACK || action == FbaniAction.RUN || onWall) {

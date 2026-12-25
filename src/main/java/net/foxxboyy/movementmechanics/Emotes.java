@@ -102,10 +102,15 @@ public final class Emotes {
 
     /** Standing still on the ground with nothing else animating. */
     static boolean canEmote(Player player) {
-        boolean standing = player.isAlive() && player.onGround() && player.getPose() == Pose.STANDING
-                && !player.isSprinting() && !player.isPassenger() && !player.isInWater()
-                && !player.getAbilities().flying
-                && Math.abs(player.getX() - player.xo) < 0.01 && Math.abs(player.getZ() - player.zo) < 0.01;
+        return canEmote(player, false);
+    }
+
+    /** With moving true, walking, sprinting and jumping are allowed. */
+    static boolean canEmote(Player player, boolean moving) {
+        boolean standing = player.isAlive() && player.getPose() == Pose.STANDING
+                && !player.isPassenger() && !player.isInWater() && !player.getAbilities().flying
+                && (moving || player.onGround() && !player.isSprinting()
+                && Math.abs(player.getX() - player.xo) < 0.01 && Math.abs(player.getZ() - player.zo) < 0.01);
         if (!standing || player.isUsingItem() || player.swinging || GunCompat.holdingGun(player)) {
             return false;
         }
@@ -114,12 +119,15 @@ public final class Emotes {
                 return false;
             }
         }
-        float moving = Math.max(SlideAnimation.blend(player), SlideAnimation.proneBlend(player));
-        moving = Math.max(moving, Math.max(SlideAnimation.wallBlend(player), SlideAnimation.swingBlend(player)));
-        moving = Math.max(moving, Math.max(SlideAnimation.jumpBlend(player), SlideAnimation.fallBlend(player)));
-        moving = Math.max(moving, Math.max(SlideAnimation.landBlend(player), SlideAnimation.diveBlend(player)));
-        moving = Math.max(moving, Math.max(SlideAnimation.rollTuck(player), SlideAnimation.flipTuck(player)));
-        return moving < 0.05F && !SlideAnimation.isSliding(player) && !SlideAnimation.isFlopping(player)
+        float busy = Math.max(SlideAnimation.blend(player), SlideAnimation.proneBlend(player));
+        busy = Math.max(busy, Math.max(SlideAnimation.wallBlend(player), SlideAnimation.swingBlend(player)));
+        busy = Math.max(busy, Math.max(SlideAnimation.diveBlend(player), SlideAnimation.rollTuck(player)));
+        busy = Math.max(busy, SlideAnimation.flipTuck(player));
+        if (!moving) {
+            busy = Math.max(busy, Math.max(SlideAnimation.jumpBlend(player), SlideAnimation.fallBlend(player)));
+            busy = Math.max(busy, SlideAnimation.landBlend(player));
+        }
+        return busy < 0.05F && !SlideAnimation.isSliding(player) && !SlideAnimation.isFlopping(player)
                 && MovementPackets.CoverPacket.of(player) == null
                 && MovementPackets.VaultPacket.of(player) == null
                 && GrappleClient.ropeEnd(player, 1.0F) == null;
@@ -132,7 +140,7 @@ public final class Emotes {
 
     static void play(FbaniAnimation animation) {
         Player player = Minecraft.getInstance().player;
-        if (!canEmote(player)) {
+        if (!canEmote(player, animation.canMove)) {
             refuse();
             return;
         }
@@ -151,14 +159,15 @@ public final class Emotes {
         if (mc.player == null) {
             return;
         }
-        if (EmotePacket.playing(mc.player.getUUID()) != null && !canEmote(mc.player)) {
+        EmotePacket.Playing playing = EmotePacket.playing(mc.player.getUUID());
+        if (playing != null && !canEmote(mc.player, playing.animation.canMove)) {
             stop(mc.player);
         }
         while (Keys.EMOTE.consumeClick()) {
             if (mc.screen != null) {
                 continue;
             }
-            if (canEmote(mc.player)) {
+            if (canEmote(mc.player, true)) {
                 load();
                 mc.setScreen(new EmoteWheelScreen());
             } else {

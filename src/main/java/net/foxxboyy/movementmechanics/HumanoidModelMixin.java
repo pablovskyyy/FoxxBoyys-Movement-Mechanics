@@ -303,7 +303,6 @@ public class HumanoidModelMixin {
         }
         if (cover.peeking()) {
             coverHead.remove(player);
-            coverPeek(cover.eyes() / 100.0F);
             return;
         }
 

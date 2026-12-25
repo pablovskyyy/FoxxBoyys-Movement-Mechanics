@@ -3,6 +3,7 @@ package net.foxxboyy.movementmechanics;
 public enum FbaniAction {
     IDLE("Idle", true),
     SNEAK("Sneak", true),
+    SNEAK_WALK("Sneak walk", true),
     WALK("Walk", true),
     WALK_BACK("Walk back", true),
     RUN("Run", true),

@@ -26,6 +26,36 @@ final class FbaniScreens {
         graphics.fill(0, 0, width, height, 0x90000000);
     }
 
+    /** Copies dropped animation files into the saves folder, never overwriting. Returns what happened. */
+    static String importDropped(List<Path> paths) {
+        int added = 0;
+        int failed = 0;
+        Path folder = AnimationEditorScreen.saveFolder();
+        for (Path path : paths) {
+            String name = path.getFileName().toString();
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (!Files.isRegularFile(path)
+                    || !(lower.endsWith(FbaniAnimation.EXTENSION) || AnimationImport.handles(lower))) {
+                failed++;
+                continue;
+            }
+            try {
+                Files.createDirectories(folder);
+                Path target = folder.resolve(name);
+                int dot = name.lastIndexOf('.');
+                for (int i = 2; Files.exists(target); i++) {
+                    target = folder.resolve(name.substring(0, dot) + " (" + i + ")" + name.substring(dot));
+                }
+                Files.copy(path, target);
+                added++;
+            } catch (IOException e) {
+                FoxxBoyysMovementMechanics.LOGGER.error("Could not import {}", path, e);
+                failed++;
+            }
+        }
+        return "Added " + added + (failed > 0 ? ", skipped " + failed : "");
+    }
+
     static class Picker extends Screen {
         private final Screen parent;
         private final boolean offerDefault;
@@ -55,6 +85,21 @@ final class FbaniScreens {
             this.offerDefault = offerDefault;
             this.picked = picked;
             this.importPicked = importPicked;
+            scan();
+        }
+
+        @Override
+        public void onFilesDrop(List<Path> paths) {
+            String result = importDropped(paths);
+            inside = null;
+            usedUp.clear();
+            page = 0;
+            scan();
+            error = result;
+            rebuildWidgets();
+        }
+
+        private void scan() {
             try (Stream<Path> found = Files.list(AnimationEditorScreen.saveFolder())) {
                 files = found.filter(f -> {
                     String name = f.toString().toLowerCase(Locale.ROOT);
@@ -255,6 +300,11 @@ final class FbaniScreens {
         private String error = "";
         private int page;
         private int pages = 1;
+
+        @Override
+        public void onFilesDrop(List<Path> paths) {
+            error = importDropped(paths);
+        }
 
         Actions(Screen parent) {
             super(Component.literal("Animation for each action"));

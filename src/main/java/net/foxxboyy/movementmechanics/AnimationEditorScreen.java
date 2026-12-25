@@ -274,6 +274,12 @@ public class AnimationEditorScreen extends Screen {
             toggleMirror();
             b.setMessage(Component.literal(mirrorLabel()));
         }).bounds(4, 175, 76, 13).build());
+        walkButton = button(4, 190, 76, 13, walkLabel(), () -> {
+            beginEdit();
+            changing();
+            animation.canMove = !animation.canMove;
+            walkButton.setMessage(Component.literal(walkLabel()));
+        });
         // Rebuilding the buttons keeps the other selected parts
         int kept = extra;
         select(selected);
@@ -339,6 +345,17 @@ public class AnimationEditorScreen extends Screen {
         addRenderableWidget(lengthBox);
     }
 
+    private Button walkButton;
+
+    private String walkLabel() {
+        return animation.canMove ? "Walkable: on" : "Walkable: off";
+    }
+
+    @Override
+    public void onFilesDrop(java.util.List<Path> paths) {
+        showStatus(FbaniScreens.importDropped(paths));
+    }
+
     private void typeLength(String text) {
         if (text.isEmpty()) {
             return;
@@ -378,6 +395,8 @@ public class AnimationEditorScreen extends Screen {
     @Override
     public void tick() {
         loadModel();
+        // Undo and opening a file change the flag too
+        walkButton.setMessage(Component.literal(walkLabel()));
     }
 
     private void loadModel() {
