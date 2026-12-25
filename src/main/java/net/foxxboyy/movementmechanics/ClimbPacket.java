@@ -9,6 +9,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -23,10 +25,15 @@ public record ClimbPacket(boolean worn) implements CustomPacketPayload {
     public static final StreamCodec<ByteBuf, ClimbPacket> STREAM_CODEC =
             StreamCodec.composite(ByteBufCodecs.BOOL, ClimbPacket::worn, ClimbPacket::new);
 
-    /** Needs the setting on and a pickaxe in each hand. */
+    /** Iron or better: whatever can mine diamond ore. */
+    private static boolean goodPick(ItemStack stack) {
+        return stack.is(ItemTags.PICKAXES) && stack.isCorrectToolForDrops(Blocks.DIAMOND_ORE.defaultBlockState());
+    }
+
+    /** Needs the setting on and a good enough pickaxe in each hand. */
     static boolean canClimb(Player player) {
-        return Config.PICK_CLIMB_ENABLED.get() && player.getMainHandItem().is(ItemTags.PICKAXES)
-                && player.getOffhandItem().is(ItemTags.PICKAXES);
+        return Config.PICK_CLIMB_ENABLED.get() && goodPick(player.getMainHandItem())
+                && goodPick(player.getOffhandItem());
     }
 
     static void send(boolean worn) {

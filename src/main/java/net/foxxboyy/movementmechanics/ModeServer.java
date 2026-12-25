@@ -126,6 +126,12 @@ public class ModeServer {
             double safe = player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE);
             double bonus = safe - 3.0;
 
+            // Landing straight off a wall run or grab is much softer
+            if (MovementPackets.WallRunPacket.onWall(player)) {
+                softLanding(event, player, fallen, safe, bonus);
+                return;
+            }
+
             switch (Config.mode()) {
                 case TITANFALL -> event.setCanceled(true);
                 case KARLSON -> {
@@ -155,6 +161,48 @@ public class ModeServer {
                 default -> {
                 }
             }
+        }
+    }
+
+    private static final double WALL_LANDING_EXTRA_BLOCKS = 4.0;
+    private static final double WALL_LANDING_DAMAGE = 0.2;
+
+    /** The mode's own fall damage, starting 4 blocks higher and cut to 20%. */
+    private static void softLanding(net.neoforged.neoforge.event.entity.living.LivingFallEvent event,
+                                    ServerPlayer player, double fallen, double safe, double bonus) {
+        double min = safe;
+        double damage = fallen - safe;
+
+        switch (Config.mode()) {
+            case TITANFALL -> {
+                event.setCanceled(true);
+                return;
+            }
+            case KARLSON -> {
+                min = 4.0 + bonus;
+                damage *= 0.25;
+            }
+            case REALISTIC, SPIDERMAN -> {
+                min = 3.5 + bonus;
+                damage = 0.15 * (fallen - min) * (fallen - min);
+            }
+            case TEAM_FORTRESS, COUNTER_STRIKE -> {
+                double speed = landingSpeed(fallen - bonus);
+                // The height at which the speed passes the hurting one
+                min = safe;
+                while (min < 100.0 && landingSpeed(min - bonus) <= 650.0) {
+                    min += 0.5;
+                }
+                damage = player.getMaxHealth() * 5.0 * (speed / 100.0) / 100.0;
+            }
+            default -> {
+            }
+        }
+
+        if (fallen <= min + WALL_LANDING_EXTRA_BLOCKS) {
+            event.setCanceled(true);
+        } else {
+            deal(event, safe, damage * WALL_LANDING_DAMAGE);
         }
     }
 

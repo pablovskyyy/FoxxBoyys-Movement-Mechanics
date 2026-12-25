@@ -604,7 +604,7 @@ public class SlideAnimation {
         }
     }
 
-    private static int currentWallSide(Player player) {
+    static int currentWallSide(Player player) {
         if (player != Minecraft.getInstance().player) {
             return REMOTE_WALL.getOrDefault(player.getId(), 0);
         }

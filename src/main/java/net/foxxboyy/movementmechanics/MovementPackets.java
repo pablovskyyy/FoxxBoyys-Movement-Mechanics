@@ -196,6 +196,21 @@ public final class MovementPackets {
 
         private static final Map<UUID, WallRunPacket> SERVER_STATES = new HashMap<>();
 
+        /** Game time each player last let go of a wall. */
+        private static final Map<UUID, Long> LEFT_WALL = new HashMap<>();
+        private static final int LANDING_WINDOW_TICKS = 5;
+
+        /** Whether the player is wall running or grabbing, or only just stopped. */
+        static boolean onWall(ServerPlayer player) {
+            WallRunPacket state = SERVER_STATES.get(player.getUUID());
+            if (state != null && state.side != 0) {
+                return true;
+            }
+            Long left = LEFT_WALL.get(player.getUUID());
+            long since = left == null ? -1 : player.level().getGameTime() - left;
+            return since >= 0 && since <= LANDING_WINDOW_TICKS;
+        }
+
         @Override
         public Type<? extends CustomPacketPayload> type() {
             return TYPE;
@@ -215,7 +230,10 @@ public final class MovementPackets {
                 if (context.player() instanceof ServerPlayer player) {
                     WallRunPacket state = new WallRunPacket(
                             player.getId(), Integer.signum(packet.side), packet.enabled);
-                    SERVER_STATES.put(player.getUUID(), state);
+                    WallRunPacket before = SERVER_STATES.put(player.getUUID(), state);
+                    if (before != null && before.side != 0 && state.side == 0) {
+                        LEFT_WALL.put(player.getUUID(), player.level().getGameTime());
+                    }
                     PacketDistributor.sendToPlayersTrackingEntity(player, state);
                 }
             });
@@ -238,6 +256,7 @@ public final class MovementPackets {
         @SubscribeEvent
         public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
             SERVER_STATES.remove(event.getEntity().getUUID());
+            LEFT_WALL.remove(event.getEntity().getUUID());
         }
     }
 

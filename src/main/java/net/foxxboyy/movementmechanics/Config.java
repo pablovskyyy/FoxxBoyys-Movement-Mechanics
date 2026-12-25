@@ -91,6 +91,18 @@ public class Config {
         }
     }
 
+    /** A preset's own value first, then in Team Fortress each class's. */
+    static List<ModConfigSpec.BooleanValue> profiles(BoolSetting setting, MovementMode mode) {
+        List<ModConfigSpec.BooleanValue> found = new ArrayList<>();
+        found.add(setting.values[mode.ordinal()]);
+        if (mode == MovementMode.TEAM_FORTRESS) {
+            for (int i = MovementMode.values().length; i < setting.values.length; i++) {
+                found.add(setting.values[i]);
+            }
+        }
+        return found;
+    }
+
     private static final int PROFILES = MovementMode.values().length + PlayerClasses.TF2Class.values().length;
 
     private static int profile() {
@@ -180,6 +192,7 @@ public class Config {
     public static final BoolSetting WALL_RUN_REQUIRES_FORWARD;
     public static final BoolSetting WALL_GRAB_ENABLED;
     public static final BoolSetting PICK_CLIMB_ENABLED;
+    public static final IntSetting PICK_CLIMB_MAX_SECONDS;
     public static final DoubleSetting WALL_RUN_VELOCITY_TRANSFER;
     public static final DoubleSetting WALL_RUN_MIN_SPEED;
     public static final DoubleSetting WALL_RUN_SPEED_MULTIPLIER;
@@ -580,8 +593,12 @@ public class Config {
                 false);
 
         PICK_CLIMB_ENABLED = bool("pickClimbEnabled",
-                "Climb walls with a pickaxe in each hand",
+                "Climb walls with an iron or better pickaxe in each hand",
                 false);
+
+        PICK_CLIMB_MAX_SECONDS = num("pickClimbMaxSeconds",
+                "How long you can pickaxe climb before you have to touch the ground again",
+                1, 3600, 15);
 
         WALL_RUN_REQUIRES_FORWARD = bool("wallRunRequiresForward",
                 "Hold forward to start and keep a wall run (off = you just slide along the wall)",

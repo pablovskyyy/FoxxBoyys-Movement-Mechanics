@@ -40,6 +40,10 @@ public final class FbaniPlayback {
 
     private static final Map<Player, float[]> SWAY = new WeakHashMap<>();
 
+    private static final Map<Player, double[]> COVER = new WeakHashMap<>();
+
+    private static final float[] REST_BODY = new float[FbaniAnimation.POSE_SIZE];
+
     private FbaniPlayback() {}
 
     private static float[] movement(Player player, float age) {
@@ -58,6 +62,21 @@ public final class FbaniPlayback {
         m[1] += (Math.max(-MAX_SWAY, Math.min(MAX_SWAY, (float) forward)) - m[1]) * blend;
         m[2] += (Math.max(-MAX_SWAY, Math.min(MAX_SWAY, (float) right)) - m[2]) * blend;
         return m;
+    }
+
+    /** Ticks walked along the wall: up to the left (facing the wall), down to the right. */
+    private static double coverTicks(Player player, float age) {
+        double[] walked = COVER.computeIfAbsent(player, p -> new double[]{age, 0.0});
+        double passed = age - walked[0];
+        walked[0] = age;
+        MovementPackets.CoverPacket cover = MovementPackets.CoverPacket.of(player);
+        if (cover != null && passed > 0.0 && passed < 5.0) {
+            var side = cover.wallDirection().getClockWise();
+            double step = (player.getX() - player.xo) * side.getStepX()
+                    + (player.getZ() - player.zo) * side.getStepZ();
+            walked[1] -= passed * step / CoverClient.MOVE_SPEED;
+        }
+        return walked[1];
     }
 
     public static double groundTicks(Player player, float age, boolean running) {
@@ -102,10 +121,6 @@ public final class FbaniPlayback {
             return true;
         }
 
-        boolean shortWall = cover != null && !cover.peeking() && cover.kind() == MovementPackets.CoverPacket.LOW;
-        if (chosen == null && !shortWall) {
-            return false;
-        }
         boolean flopping = SlideAnimation.isFlopping(player);
 
         float coverYaw = parts[0].yRot;
@@ -147,13 +162,27 @@ public final class FbaniPlayback {
             // Parts the animation never moves are left to whatever posed them before
             int moved = MOVED.computeIfAbsent(animation, FbaniAnimation::movedParts);
             animation.sample(time(action, animation, player, limbSwing, age), POSE);
+
+            // A walk that only moves the legs has to hang them on the idle's body
+            if (action == FbaniAction.COVER_TALL_WALK && (moved & 1 << 1) == 0) {
+                FbaniAnimation idle = animation(chosen, FbaniAction.COVER_TALL_IDLE);
+                if (idle != null) {
+                    idle.sample(idle.looped(age * idle.speed), REST_BODY);
+                    System.arraycopy(REST_BODY, FbaniAnimation.CHANNELS, POSE,
+                            FbaniAnimation.CHANNELS, FbaniAnimation.CHANNELS);
+                }
+            }
             for (int p = 0; p < parts.length; p++) {
                 if ((moved & 1 << p) == 0) {
                     continue;
                 }
                 boolean arm = p == 2 || p == 3;
 
-                boolean keepAim = arm && !attack && action != FbaniAction.EAT && !flopping && (armsBusy
+                // The katana doesn't hold the arms still while moving on foot
+                boolean onFoot = action == FbaniAction.WALK || action == FbaniAction.WALK_BACK
+                        || action == FbaniAction.RUN || action == FbaniAction.JUMP || action == FbaniAction.FALL;
+                boolean busy = onFoot ? player.isUsingItem() || player.swinging : armsBusy;
+                boolean keepAim = arm && !attack && action != FbaniAction.EAT && !flopping && (busy
                         || hooked && p == (GrappleClient.ropeArm(player) == net.minecraft.world.entity.HumanoidArm.RIGHT ? 2 : 3));
                 float lookX = 0.0F;
                 float lookY = 0.0F;
@@ -168,8 +197,10 @@ public final class FbaniPlayback {
             }
 
             boolean toolBusy = !attack && action != FbaniAction.EAT && !flopping && (armsBusy || hooked);
-            if ((moved & 1 << FbaniAnimation.TOOL) != 0) {
-                FbaniTool.blend(player, toolBusy ? REST : POSE, weight);
+            for (int layer = FbaniAnimation.TOOL; layer <= FbaniAnimation.OFF_TOOL; layer++) {
+                if ((moved & 1 << layer) != 0) {
+                    FbaniTool.blend(player, layer, toolBusy ? REST : POSE, weight);
+                }
             }
             changed = true;
         }
@@ -192,14 +223,22 @@ public final class FbaniPlayback {
             FbaniRig.place(parts[p], p, POSE, 0.0F, 0.0F);
             blend(parts[p], 1.0F, true);
         }
-        if ((moved & 1 << FbaniAnimation.TOOL) != 0) {
-            FbaniTool.blend(player, POSE, 1.0F);
+        for (int layer = FbaniAnimation.TOOL; layer <= FbaniAnimation.OFF_TOOL; layer++) {
+            if ((moved & 1 << layer) != 0) {
+                FbaniTool.blend(player, layer, POSE, 1.0F);
+            }
         }
     }
 
     private static final Map<FbaniAnimation, Integer> MOVED = new WeakHashMap<>();
 
+    private static final Map<FbaniAnimation, FbaniAnimation> FLIPPED = new WeakHashMap<>();
+
     private static FbaniAnimation animation(FbaniAnimation[] chosen, FbaniAction action) {
+        if (action == FbaniAction.WALL_RIGHT) {
+            FbaniAnimation left = animation(chosen, FbaniAction.WALL_LEFT);
+            return left == null ? null : FLIPPED.computeIfAbsent(left, FbaniAnimation::mirrored);
+        }
         FbaniAnimation picked = chosen == null ? null : chosen[action.ordinal()];
         return picked != null ? picked : FbaniDefaults.get(action);
     }
@@ -316,8 +355,8 @@ public final class FbaniPlayback {
         }
 
         if (action == FbaniAction.COVER_LOW_WALK || action == FbaniAction.COVER_TALL_WALK) {
-            double ticks = groundTicks(player, age, false) * WALK_SPEED / CoverClient.MOVE_SPEED;
-            return looping(action, animation, player, ticks * speed, age);
+            // Signed, so walking the other way plays it backwards
+            return animation.cycled(coverTicks(player, age) * speed);
         }
         if (action.loops) {
             return looping(action, animation, player, age * speed, age);

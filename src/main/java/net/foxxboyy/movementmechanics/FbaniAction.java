@@ -12,7 +12,7 @@ public enum FbaniAction {
     CRAWL("Crawl", true),
     GAP_CRAWL("Crawl on fours", true),
     SLIDE("Slide", true),
-    WALL_LEFT("Wall run L", true),
+    WALL_LEFT("Wall run", true),
     WALL_RIGHT("Wall run R", true),
     SWING("Rope swing", true),
     DIVE("Air dive", false),
@@ -31,6 +31,11 @@ public enum FbaniAction {
     PICK_CLIMB("Pickaxe climb", true);
 
     public static final FbaniAction[] ALL = values();
+
+    /** Not offered or saved: the right wall plays the wall run animation flipped. */
+    public boolean choosable() {
+        return this != WALL_RIGHT;
+    }
 
     public final String label;
 

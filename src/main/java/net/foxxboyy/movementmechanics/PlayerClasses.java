@@ -262,11 +262,17 @@ public final class PlayerClasses {
                     .then(Commands.literal("list").executes(ctx -> list(ctx.getSource()))));
 
             LiteralArgumentBuilder<CommandSourceStack> preset = Commands.literal("movementpreset")
-                    .requires(source -> source.hasPermission(2));
+                    .executes(ctx -> current(ctx.getSource()));
             for (MovementMode mode : MovementMode.values()) {
-                preset.then(Commands.literal(mode.key).executes(ctx -> preset(ctx.getSource(), mode)));
+                preset.then(Commands.literal(mode.key).requires(source -> source.hasPermission(2)).executes(ctx -> preset(ctx.getSource(), mode)));
             }
             event.getDispatcher().register(preset);
+        }
+
+        private static int current(CommandSourceStack source) {
+            String key = Config.MOVEMENT_MODE.get().key;
+            source.sendSuccess(() -> Component.literal("The current movement preset is " + key), false);
+            return 1;
         }
 
         private static int preset(CommandSourceStack source, MovementMode mode) {

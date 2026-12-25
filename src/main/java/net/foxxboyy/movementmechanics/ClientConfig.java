@@ -89,6 +89,37 @@ public class ClientConfig {
         return new BoolSetting(values);
     }
 
+    static void setAll(DoubleSetting setting, double value) {
+        for (ModConfigSpec.DoubleValue one : setting.values) {
+            one.set(value);
+        }
+    }
+
+    static void setAll(BoolSetting setting, boolean value) {
+        for (ModConfigSpec.BooleanValue one : setting.values) {
+            one.set(value);
+        }
+    }
+
+    /** Whether the current preset's value is still how it came. */
+    static boolean isDefault(DoubleSetting setting) {
+        ModConfigSpec.DoubleValue one = setting.values[Config.mode().ordinal()];
+        return Math.abs(one.get() - one.getDefault()) < 0.001;
+    }
+
+    /** Every preset's camera settings back to how it came. */
+    static void resetCamera() {
+        for (DoubleSetting setting : new DoubleSetting[]{FOV_SPEED_BOOST, CAMERA_FALL_LAG, CAMERA_LAND_DIP,
+                LAND_PITCH, WALL_RUN_TILT, SPEED_LINES_OPACITY, SHAKE_STRENGTH, EXPLOSION_SHAKE_STRENGTH}) {
+            for (ModConfigSpec.DoubleValue one : setting.values) {
+                one.set(one.getDefault());
+            }
+        }
+        for (ModConfigSpec.BooleanValue one : SPEED_LINES_ENABLED.values) {
+            one.set(one.getDefault());
+        }
+    }
+
     public static final DoubleSetting FOV_SPEED_BOOST;
     public static final DoubleSetting FOV_BOOST_START_SPEED;
     public static final DoubleSetting CAMERA_FALL_LAG;

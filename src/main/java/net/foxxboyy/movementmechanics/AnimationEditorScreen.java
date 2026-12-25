@@ -43,7 +43,7 @@ import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 
 public class AnimationEditorScreen extends Screen {
-    private static final String[] PART_NAMES = {"Head", "Body", "Right arm", "Left arm", "Right leg", "Left leg", "Tool"};
+    private static final String[] PART_NAMES = {"Head", "Body", "Right arm", "Left arm", "Right leg", "Left leg", "Tool", "Off tool"};
     private static final String[] CHANNEL_NAMES = {"X", "Y", "Z", "Right", "Up", "Forward"};
     private static final int UNDO_LIMIT = 100;
     private static final int DRAG_NONE = 0, DRAG_VIEW = 1, DRAG_TIME = 2, DRAG_KEY = 3, DRAG_GIZMO = 4, DRAG_PAN = 5;
@@ -53,7 +53,7 @@ public class AnimationEditorScreen extends Screen {
     private static final float ARROW = 40.0F, RING = 26.0F, FINE = 0.2F;
     private static final int RING_STEPS = 40;
     private static final int[] AXIS_COLORS = {0xFFE04040, 0xFF40C040, 0xFF4080FF};
-    private static final String[] LAYER_NAMES = {"Head", "Body", "R arm", "L arm", "R leg", "L leg", "Tool"};
+    private static final String[] LAYER_NAMES = {"Head", "Body", "R arm", "L arm", "R leg", "L leg", "Tool", "Off tool"};
     private static final int HEADER = 18, TIMELINE_LEFT = 84, LABEL_WIDTH = 30;
 
     private static final String[] BACKDROPS = {"dim", "black", "gray", "white", "sky"};
@@ -86,6 +86,8 @@ public class AnimationEditorScreen extends Screen {
     /** The layer being worked on, or NONE. */
     private int selected = -1;
     private static final int NONE = -1;
+    /** A bit for each part selected along with the main one (Ctrl+click). */
+    private int extra;
     private static final int SELECTED_ALPHA = 55;
     private static final int FLASH_HOLD = 60, FLASH_FADE = 190;
     /** When a part was last clicked; its highlight holds, then fades. */
@@ -104,6 +106,8 @@ public class AnimationEditorScreen extends Screen {
     private float gizmoRaw;
     /** The part's movement when an arrow was grabbed. */
     private final float[] gizmoStart = new float[3];
+    /** Every part's movement channels as they were when a move arrow was grabbed. */
+    private final float[] moveStart = new float[FbaniAnimation.POSE_SIZE];
     /** How far the timeline is zoomed in, and the tick at its left edge. */
     private float timeZoom = 1.0F, timeScroll;
     private static final int MIN_SHOWN_TICKS = 5;
@@ -249,8 +253,12 @@ public class AnimationEditorScreen extends Screen {
 
         for (int i = 0; i < PART_NAMES.length; i++) {
             int part = i;
-            partButtons[i] = button(4, 28 + i * 13, 76, 12, PART_NAMES[i], () -> {
-                pick(selected == part ? NONE : part);
+            partButtons[i] = button(4, 28 + i * 11, 76, 11, PART_NAMES[i], () -> {
+                if (hasControlDown()) {
+                    togglePart(part);
+                } else {
+                    pick(selected == part && extra == 0 ? NONE : part);
+                }
             });
         }
         toolButton = button(4, 120, 37, 12, toolLabel(), () -> holdTool((tool + 1) % TOOLS.length));
@@ -259,13 +267,18 @@ public class AnimationEditorScreen extends Screen {
         rightClicks.put(offButton, () -> holdOffTool((offTool + TOOLS.length - 1) % TOOLS.length));
         button(4, 133, 37, 12, "Copy", this::copyPose);
         button(43, 133, 37, 12, "Paste", this::pastePose);
-        button(4, 146, 76, 12, "Reset part", this::resetPart);
+        button(4, 146, 37, 12, "Reset", this::resetPart);
+        button(43, 146, 37, 12, "Flip", this::flipKeys);
         swaySlider = addRenderableWidget(new SwaySlider(4, 160, 76, 13));
         addRenderableWidget(Button.builder(Component.literal(mirrorLabel()), b -> {
             toggleMirror();
             b.setMessage(Component.literal(mirrorLabel()));
         }).bounds(4, 175, 76, 13).build());
+        // Rebuilding the buttons keeps the other selected parts
+        int kept = extra;
         select(selected);
+        extra = kept;
+        labelParts();
 
         if (panel == PANEL_STYLE) {
             cycle(38, "Back: ", BACKDROPS, () -> backdrop, v -> { backdrop = v; saveStyle(); });
@@ -406,16 +419,19 @@ public class AnimationEditorScreen extends Screen {
     }
 
     private void setValue(int channel, float value) {
-        if (selected == NONE) {
-            return;
+        if (selected != NONE) {
+            setValue(selected, channel, value);
         }
-        int index = selected * FbaniAnimation.CHANNELS + channel;
+    }
+
+    private void setValue(int part, int channel, float value) {
+        int index = part * FbaniAnimation.CHANNELS + channel;
         value = FbaniAnimation.limit(index, value);
         animation.sample(time, pose);
         if (pose[index] != value) {
             changing();
-            animation.keyAt(currentTick(), 1 << selected).pose[index] = value;
-            mirrorSelected();
+            animation.keyAt(currentTick(), 1 << part).pose[index] = value;
+            mirrorPart(part);
         }
     }
 
@@ -428,18 +444,23 @@ public class AnimationEditorScreen extends Screen {
     }
 
     private void mirrorSelected() {
-        int other = FbaniAnimation.partner(selected);
-        if (!mirror || other < 0) {
+        mirrorPart(selected);
+    }
+
+    /** Copies a part onto its partner, unless the partner is selected and edited for itself. */
+    private void mirrorPart(int part) {
+        int other = FbaniAnimation.partner(part);
+        if (!mirror || other < 0 || isSelected(other)) {
             return;
         }
         // The partner's layer gets a key wherever this one has one, so the two move alike
-        if (animation.keyed(currentTick(), 1 << selected) != 0 && animation.keyed(currentTick(), 1 << other) == 0) {
+        if (animation.keyed(currentTick(), 1 << part) != 0 && animation.keyed(currentTick(), 1 << other) == 0) {
             changing();
             animation.keyAt(currentTick(), 1 << other);
         }
         animation.sample(time, pose);
         for (int c = 0; c < FbaniAnimation.CHANNELS; c++) {
-            float wanted = FbaniAnimation.mirrored(c, pose[selected * FbaniAnimation.CHANNELS + c]);
+            float wanted = FbaniAnimation.mirrored(c, pose[part * FbaniAnimation.CHANNELS + c]);
             int index = other * FbaniAnimation.CHANNELS + c;
             if (pose[index] != wanted) {
                 changing();
@@ -449,24 +470,92 @@ public class AnimationEditorScreen extends Screen {
     }
 
     private void turn(int axis, float degrees) {
-        turn(new org.joml.Vector3f().setComponent(axis, 1.0F), degrees);
+        if (extra != 0) {
+            turnEach(axis, degrees);
+        } else if (selected != NONE) {
+            turnPart(selected, new org.joml.Vector3f().setComponent(axis, 1.0F), degrees);
+        }
     }
 
-    /** Turns the selected part about an axis of the model. */
-    private void turn(org.joml.Vector3f around, float degrees) {
-        if (degrees == 0.0F || selected == NONE) {
+    /** Turns every selected part about its own axis. */
+    private void turnEach(int axis, float degrees) {
+        if (degrees == 0.0F) {
+            return;
+        }
+        org.joml.Vector3f[] axes = new org.joml.Vector3f[PART_NAMES.length];
+        for (int part = 0; part < PART_NAMES.length; part++) {
+            if (isSelected(part)) {
+                axes[part] = ownFrame(part).getColumn(axis, new org.joml.Vector3f());
+            }
+        }
+        // Children before what carries them: the tool, then limbs, and the torso last
+        for (int part : new int[]{FbaniAnimation.TOOL, FbaniAnimation.OFF_TOOL, 0, 2, 3, 4, 5, 1}) {
+            if (axes[part] != null) {
+                turnPart(part, axes[part], degrees);
+            }
+        }
+    }
+
+    /** How the part is turned on the model. */
+    private org.joml.Matrix3f ownFrame(int part) {
+        animation.sample(time, pose);
+        if (part >= FbaniAnimation.TOOL) {
+            float rad = (float) (Math.PI / 180.0);
+            int base = part * FbaniAnimation.CHANNELS;
+            return parentFrame(part).mul(new org.joml.Matrix3f().rotationZYX(
+                    pose[base + 2] * rad, pose[base + 1] * rad, pose[base] * rad));
+        }
+        ModelPart model = parts[part];
+        return new org.joml.Matrix3f().rotationZYX(model.zRot, model.yRot, model.xRot);
+    }
+
+    /** The frame a part's movement is measured in: the arm for the tool, the torso for head and limbs. */
+    private org.joml.Matrix3f parentFrame(int part) {
+        org.joml.Matrix3f frame = new org.joml.Matrix3f();
+        if (part >= FbaniAnimation.TOOL) {
+            ModelPart arm = parts[part == FbaniAnimation.OFF_TOOL ? 3 : 2];
+            frame.rotationZYX(arm.zRot, arm.yRot, arm.xRot);
+        } else if (part != 1) {
+            float rad = (float) (Math.PI / 180.0);
+            int body = FbaniAnimation.CHANNELS;
+            frame.rotationZYX(pose[body + 2] * rad, pose[body + 1] * rad, pose[body] * rad);
+        }
+        return frame;
+    }
+
+    /** Moves the selected parts one way on the model's unturned axes, from where they were in from. */
+    private void moveSelected(org.joml.Vector3f by, float[] from) {
+        animation.sample(time, pose);
+        for (int part = 0; part < PART_NAMES.length; part++) {
+            // What the torso or the right arm carries already follows it
+            boolean carried = part != 1 && isSelected(1) || part == FbaniAnimation.TOOL && isSelected(2)
+                    || part == FbaniAnimation.OFF_TOOL && isSelected(3);
+            if (!isSelected(part) || carried) {
+                continue;
+            }
+            org.joml.Vector3f channels = parentFrame(part).transpose().transform(new org.joml.Vector3f(by));
+            for (int c = 0; c < 3; c++) {
+                float value = from[part * FbaniAnimation.CHANNELS + 3 + c] + channels.get(c);
+                setValue(part, 3 + c, Math.round(value * 100.0F) / 100.0F);
+            }
+        }
+    }
+
+    /** Turns a part about an axis of the model. */
+    private void turnPart(int which, org.joml.Vector3f around, float degrees) {
+        if (degrees == 0.0F) {
             return;
         }
         animation.sample(time, pose);
-        int base = selected * FbaniAnimation.CHANNELS;
+        int base = which * FbaniAnimation.CHANNELS;
         int body = FbaniAnimation.CHANNELS;
         float rad = (float) (Math.PI / 180.0);
         org.joml.Quaternionf parent = new org.joml.Quaternionf();
         if (base != body) {
             parent.rotationZYX(pose[body + 2] * rad, pose[body + 1] * rad, pose[body] * rad);
         }
-        if (selected == FbaniAnimation.TOOL) {
-            int arm = 2 * FbaniAnimation.CHANNELS;
+        if (which >= FbaniAnimation.TOOL) {
+            int arm = (which == FbaniAnimation.OFF_TOOL ? 3 : 2) * FbaniAnimation.CHANNELS;
             parent.mul(new org.joml.Quaternionf().rotationZYX(
                     pose[arm + 2] * rad, pose[arm + 1] * rad, pose[arm] * rad));
         }
@@ -487,8 +576,8 @@ public class AnimationEditorScreen extends Screen {
         }
         float[] best = toA <= toB ? a : b;
         changing();
-        float[] key = animation.keyAt(currentTick(), 1 << selected).pose;
-        org.joml.Vector3f before = selected == 1 ? torsoMiddle(key) : null;
+        float[] key = animation.keyAt(currentTick(), 1 << which).pose;
+        org.joml.Vector3f before = which == 1 ? torsoMiddle(key) : null;
         for (int i = 0; i < 3; i++) {
             key[base + i] = FbaniAnimation.limit(base + i, net.minecraft.util.Mth.wrapDegrees(best[i]));
         }
@@ -500,7 +589,7 @@ public class AnimationEditorScreen extends Screen {
                 key[index] = FbaniAnimation.limit(index, Math.round((key[index] + shift.get(i)) * 100.0F) / 100.0F);
             }
         }
-        mirrorSelected();
+        mirrorPart(which);
     }
 
     /** Where the torso's rotation in this pose puts its middle, measured from the hips. */
@@ -520,8 +609,14 @@ public class AnimationEditorScreen extends Screen {
         if (selected == NONE) {
             return 0;
         }
-        int other = FbaniAnimation.partner(selected);
-        return 1 << selected | (mirror && other >= 0 ? 1 << other : 0);
+        int mask = selection();
+        for (int part = 0; part < PART_NAMES.length; part++) {
+            int other = FbaniAnimation.partner(part);
+            if (mirror && other >= 0 && isSelected(part)) {
+                mask |= 1 << other;
+            }
+        }
+        return mask;
     }
 
     private void addKey() {
@@ -552,12 +647,55 @@ public class AnimationEditorScreen extends Screen {
         }
     }
 
+    /** Swaps left and right in the picked keyframes, or with none picked the one here. */
+    private void flipKeys() {
+        beginEdit();
+        java.util.Set<Integer> ticks = new java.util.TreeSet<>(selection.keySet());
+        if (ticks.isEmpty()) {
+            ticks.add(currentTick());
+        }
+        boolean flipped = false;
+        for (int tick : ticks) {
+            if (animation.keyed(tick, FbaniAnimation.ALL_PARTS) == 0) {
+                continue;
+            }
+            changing();
+            for (FbaniAnimation.Key key : animation.keys()) {
+                if (key.tick == tick) {
+                    FbaniAnimation.mirror(key.pose);
+                    key.parts = flippedParts(key.parts);
+                }
+            }
+            selection.computeIfPresent(tick, (t, mask) -> flippedParts(mask));
+            flipped = true;
+        }
+        if (!flipped) {
+            showStatus("No keyframe here to flip");
+        }
+    }
+
+    /** The same layers on the other side: arms and legs trade places. */
+    private static int flippedParts(int mask) {
+        int out = 0;
+        for (int part = 0; part < LAYER_NAMES.length; part++) {
+            if ((mask & 1 << part) != 0) {
+                int other = FbaniAnimation.partner(part);
+                out |= 1 << (other < 0 ? part : other);
+            }
+        }
+        return out;
+    }
+
     private void resetPart() {
         beginEdit();
-        for (int c = 0; c < FbaniAnimation.CHANNELS; c++) {
-            setValue(c, 0.0F);
+        for (int part = 0; part < PART_NAMES.length; part++) {
+            if (isSelected(part)) {
+                for (int c = 0; c < FbaniAnimation.CHANNELS; c++) {
+                    setValue(part, c, 0.0F);
+                }
+                mirrorPart(part);
+            }
         }
-        mirrorSelected();
     }
 
     /** The picked keys, or with none picked just the selected layer here. */
@@ -568,7 +706,11 @@ public class AnimationEditorScreen extends Screen {
         }
         clipboard = new java.util.ArrayList<>();
         if (selection.isEmpty()) {
-            clipboard.add(frame(time, 0, selected));
+            for (int part = 0; part < PART_NAMES.length; part++) {
+                if (isSelected(part)) {
+                    clipboard.add(frame(time, 0, part));
+                }
+            }
         } else {
             int first = selection.firstKey();
             selection.forEach((tick, mask) -> {
@@ -635,14 +777,57 @@ public class AnimationEditorScreen extends Screen {
 
     private void select(int part) {
         selected = part;
-        for (int i = 0; i < partButtons.length; i++) {
-            // The selected one stands out and can be clicked again to deselect
-            String label = PART_NAMES[i];
-            partButtons[i].setMessage(Component.literal(i == part ? "> " + label + " <" : label));
-        }
+        extra = 0;
+        labelParts();
         if (part == FbaniAnimation.TOOL && tool == 0) {
             holdTool(1);
         }
+        if (part == FbaniAnimation.OFF_TOOL && offTool == 0) {
+            holdOffTool(1);
+        }
+    }
+
+    private void labelParts() {
+        for (int i = 0; i < partButtons.length; i++) {
+            // The selected ones stand out and can be clicked again to deselect
+            String label = PART_NAMES[i];
+            partButtons[i].setMessage(Component.literal((selection() & 1 << i) != 0 ? "> " + label + " <" : label));
+        }
+    }
+
+    /** A bit for each selected part. */
+    private int selection() {
+        return selected == NONE ? 0 : 1 << selected | extra;
+    }
+
+    private boolean isSelected(int part) {
+        return (selection() & 1 << part) != 0;
+    }
+
+    /** Ctrl+click: adds the part to the selected ones, or takes it out. */
+    private void togglePart(int part) {
+        if (selected == NONE) {
+            pick(part);
+            return;
+        }
+        if (part == selected) {
+            if (extra == 0) {
+                pick(NONE);
+                return;
+            }
+            selected = Integer.numberOfTrailingZeros(extra);
+            extra &= ~(1 << selected);
+        } else {
+            extra ^= 1 << part;
+            if (part == FbaniAnimation.TOOL && tool == 0) {
+                holdTool(1);
+            }
+            if (part == FbaniAnimation.OFF_TOOL && offTool == 0) {
+                holdOffTool(1);
+            }
+            flash();
+        }
+        labelParts();
     }
 
     private void pick(int part) {
@@ -797,7 +982,7 @@ public class AnimationEditorScreen extends Screen {
         }
 
         void sync() {
-            active = selected != NONE && selected != FbaniAnimation.TOOL;
+            active = selected != NONE && selected < FbaniAnimation.TOOL;
             value = selected == NONE ? 0.0 : animation.sway[selected] / FbaniAnimation.MAX_SWAY;
             updateMessage();
         }
@@ -823,10 +1008,14 @@ public class AnimationEditorScreen extends Screen {
             float amount = (float) Math.round(value * FbaniAnimation.MAX_SWAY * 20.0) / 20.0F;
             if (amount != animation.sway[selected]) {
                 changing();
-                animation.sway[selected] = amount;
-                int other = FbaniAnimation.partner(selected);
-                if (mirror && other >= 0) {
-                    animation.sway[other] = amount;
+                for (int part = 0; part < PART_NAMES.length; part++) {
+                    if (isSelected(part)) {
+                        animation.sway[part] = amount;
+                        int other = FbaniAnimation.partner(part);
+                        if (mirror && other >= 0) {
+                            animation.sway[other] = amount;
+                        }
+                    }
                 }
             }
         }
@@ -865,6 +1054,31 @@ public class AnimationEditorScreen extends Screen {
         } else {
             animation.loopTo = tick == animation.lastTick() ? -1 : tick;
         }
+    }
+
+    /** Adds or removes a looping point; of the two, the earlier one is the start. */
+    private void toggleLoopPoint(int tick) {
+        tick = Math.max(0, Math.min(tick, animation.lastTick()));
+        java.util.List<Integer> points = new java.util.ArrayList<>();
+        if (animation.loopFrom > 0) {
+            points.add(animation.loopFrom);
+        }
+        if (animation.loopTo > 0) {
+            points.add(animation.loopTo);
+        }
+        if (!points.remove(Integer.valueOf(tick))) {
+            // A third point replaces the nearer of the two
+            if (points.size() == 2) {
+                points.remove(Math.abs(points.get(0) - tick) <= Math.abs(points.get(1) - tick) ? 0 : 1);
+            }
+            points.add(tick);
+        }
+        java.util.Collections.sort(points);
+        beginEdit();
+        changing();
+        // With the first point at tick 0, the second is still the end
+        animation.loopFrom = points.isEmpty() ? 0 : points.get(0);
+        animation.loopTo = points.size() < 2 || points.get(1) >= animation.lastTick() ? -1 : points.get(1);
     }
 
     private void toggleLoop() {
@@ -1209,7 +1423,8 @@ public class AnimationEditorScreen extends Screen {
 
     private List<Handle> handles() {
         List<Handle> found = new java.util.ArrayList<>();
-        if (selected == NONE || playing || selected == FbaniAnimation.TOOL && toolStack.isEmpty()) {
+        if (selected == NONE || playing || selected == FbaniAnimation.TOOL && toolStack.isEmpty()
+                || selected == FbaniAnimation.OFF_TOOL && offStack.isEmpty()) {
             return found;
         }
         PoseStack stack = viewStack();
@@ -1221,15 +1436,16 @@ public class AnimationEditorScreen extends Screen {
         // How the part itself is turned: the handles turn with it
         org.joml.Matrix3f own = new org.joml.Matrix3f();
         float rad = (float) (Math.PI / 180.0);
-        if (selected == FbaniAnimation.TOOL) {
-            model.translateToHand(HumanoidArm.RIGHT, stack);
+        if (selected >= FbaniAnimation.TOOL) {
+            boolean off = selected == FbaniAnimation.OFF_TOOL;
+            model.translateToHand(off ? HumanoidArm.LEFT : HumanoidArm.RIGHT, stack);
             int base = selected * FbaniAnimation.CHANNELS;
             // The grip, as FbaniTool places it
-            stack.translate((-1.0F - pose[base + 3]) / 16.0F, 0.625F - pose[base + 4] / 16.0F,
+            stack.translate(((off ? 1.0F : -1.0F) - pose[base + 3]) / 16.0F, 0.625F - pose[base + 4] / 16.0F,
                     -0.125F - pose[base + 5] / 16.0F);
             org.joml.Matrix4f inModel = new org.joml.Matrix4f(view).invert().mul(stack.last().pose());
             inModel.getTranslation(pivot);
-            ModelPart arm = parts[2];
+            ModelPart arm = parts[off ? 3 : 2];
             frame.rotationZYX(arm.zRot, arm.yRot, arm.xRot);
             own.set(frame).mul(new org.joml.Matrix3f().rotationZYX(
                     pose[base + 2] * rad, pose[base + 1] * rad, pose[base] * rad));
@@ -1251,9 +1467,11 @@ public class AnimationEditorScreen extends Screen {
 
         for (int axis = 0; axis < 3; axis++) {
             // Right, up and forward all count against the part's own axes
-            org.joml.Vector3f way = own.getColumn(axis, new org.joml.Vector3f()).negate();
+            org.joml.Matrix3f arrows = extra == 0 ? own : new org.joml.Matrix3f();
+            org.joml.Vector3f way = arrows.getColumn(axis, new org.joml.Vector3f()).negate();
             // What one pixel that way is in the channels, which are measured in the parent's frame
-            org.joml.Vector3f channels = new org.joml.Matrix3f(frame).transpose()
+            org.joml.Vector3f channels = extra != 0 ? arrows.getColumn(axis, new org.joml.Vector3f())
+                    : new org.joml.Matrix3f(frame).transpose()
                     .transform(own.getColumn(axis, new org.joml.Vector3f()));
             org.joml.Vector2f perPixel = project(view, new org.joml.Vector3f(way).div(16.0F).add(pivot))
                     .sub(middle);
@@ -1359,6 +1577,7 @@ public class AnimationEditorScreen extends Screen {
         drag = DRAG_GIZMO;
         animation.sample(time, pose);
         gizmoRaw = 0.0F;
+        System.arraycopy(pose, 0, moveStart, 0, pose.length);
         System.arraycopy(pose, selected * FbaniAnimation.CHANNELS + 3, gizmoStart, 0, 3);
     }
 
@@ -1375,11 +1594,19 @@ public class AnimationEditorScreen extends Screen {
             float step = hasShiftDown() ? 0.2F : 1.0F;
             float turned = (int) (gizmoRaw / step) * step;
             gizmoRaw -= turned;
-            turn(grabbed.axis(), turned);
+            if (extra != 0) {
+                turnEach(channel, turned);
+            } else {
+                turnPart(selected, grabbed.axis(), turned);
+            }
         } else {
             gizmoRaw += moved / length;
             float step = hasShiftDown() ? 0.05F : 0.25F;
             float total = Math.round(gizmoRaw / step) * step;
+            if (extra != 0) {
+                moveSelected(new org.joml.Vector3f(grabbed.axis()).mul(total), moveStart);
+                return;
+            }
             // A turned arrow runs across several channels at once
             for (int c = 0; c < 3; c++) {
                 float value = gizmoStart[c] + grabbed.axis().get(c) * total;
@@ -1415,6 +1642,15 @@ public class AnimationEditorScreen extends Screen {
                 return FbaniAnimation.TOOL;
             }
         }
+        if (hit[0] < 0 && !offStack.isEmpty()) {
+            PoseStack off = viewStack();
+            placeOffTool(off);
+            float distance = rayHit(off.last().pose(), x, y,
+                    new org.joml.Vector3f(0.0F, 0.0F, 7.0F / 16.0F), new org.joml.Vector3f(1.0F, 1.0F, 9.0F / 16.0F));
+            if (distance < Float.MAX_VALUE) {
+                return FbaniAnimation.OFF_TOOL;
+            }
+        }
         return hit[0];
     }
 
@@ -1430,6 +1666,18 @@ public class AnimationEditorScreen extends Screen {
         stack.translate(-0.5F, -0.5F, -0.5F);
     }
 
+    /** The same for the other hand, as drawOffTool places it. */
+    private void placeOffTool(PoseStack stack) {
+        model.translateToHand(HumanoidArm.LEFT, stack);
+        FbaniTool.applyOff(pose, stack);
+        stack.mulPose(Axis.XP.rotationDegrees(-90.0F));
+        stack.mulPose(Axis.YP.rotationDegrees(180.0F));
+        stack.translate(-1.0F / 16.0F, 0.125F, -0.625F);
+        Minecraft.getInstance().getItemRenderer().getModel(offStack, null, null, 0).getTransforms()
+                .getTransform(ItemDisplayContext.THIRD_PERSON_LEFT_HAND).apply(true, stack);
+        stack.translate(-0.5F, -0.5F, -0.5F);
+    }
+
     /** A light white over the selected part, and solid white for a moment when it is picked. */
     private void drawFlash(GuiGraphics graphics) {
         if (selected == NONE) {
@@ -1440,11 +1688,12 @@ public class AnimationEditorScreen extends Screen {
         long left = FLASH_HOLD * slower + fade - (Util.getMillis() - flashStart);
         int flashing = flashStyle == 2 || left <= 0 ? 0 : (int) (255 * Math.min(left, fade) / fade);
         int color = Math.max(SELECTED_ALPHA, flashing) << 24 | 0xFFFFFF;
-        tint(graphics, selected, color);
-        // With Mirror on, the partner is being edited too
-        int other = FbaniAnimation.partner(selected);
-        if (mirror && other >= 0) {
-            tint(graphics, other, color);
+        // With Mirror on, the partners are being edited too
+        int shown = hasShiftDown() ? selection() : keyParts();
+        for (int part = 0; part < PART_NAMES.length; part++) {
+            if ((shown & 1 << part) != 0) {
+                tint(graphics, part, color);
+            }
         }
         graphics.flush();
     }
@@ -1458,9 +1707,13 @@ public class AnimationEditorScreen extends Screen {
             parts[part].visit(stack, (placed, path, index, cube) -> box(buffer, placed.pose(),
                     cube.minX / 16.0F - grow, cube.minY / 16.0F - grow, cube.minZ / 16.0F - grow,
                     cube.maxX / 16.0F + grow, cube.maxY / 16.0F + grow, cube.maxZ / 16.0F + grow, color));
-        } else if (!toolStack.isEmpty()) {
+        } else if (!(part == FbaniAnimation.OFF_TOOL ? offStack : toolStack).isEmpty()) {
             stack.pushPose();
-            placeTool(stack);
+            if (part == FbaniAnimation.OFF_TOOL) {
+                placeOffTool(stack);
+            } else {
+                placeTool(stack);
+            }
             box(buffer, stack.last().pose(), 0.0F, 0.0F, 7.0F / 16.0F, 1.0F, 1.0F, 9.0F / 16.0F, color);
             stack.popPose();
         }
@@ -1527,6 +1780,7 @@ public class AnimationEditorScreen extends Screen {
         PoseStack stack = graphics.pose();
         stack.pushPose();
         model.translateToHand(HumanoidArm.LEFT, stack);
+        FbaniTool.applyOff(pose, stack);
         stack.mulPose(Axis.XP.rotationDegrees(-90.0F));
         stack.mulPose(Axis.YP.rotationDegrees(180.0F));
         stack.translate(-1.0F / 16.0F, 0.125F, -0.625F);
@@ -1710,11 +1964,11 @@ public class AnimationEditorScreen extends Screen {
         }
         for (int part = 0; part < LAYER_NAMES.length; part++) {
             int y = rows + part * row;
-            if (part == selected) {
+            if (isSelected(part)) {
                 graphics.fill(TIMELINE_LEFT, y, viewRight(), y + row, 0x40FFFFFF);
             }
             graphics.drawString(font, LAYER_NAMES[part], TIMELINE_LEFT + 2, y + (row - 8) / 2,
-                    part == selected ? 0xFFFF55 : 0xAAAAAA);
+                    isSelected(part) ? 0xFFFF55 : 0xAAAAAA);
         }
         graphics.enableScissor(trackStart() - 3, top, viewRight(), bottom);
         for (int t = (int) timeScroll / step * step; t <= length; t += step) {
@@ -1775,6 +2029,10 @@ public class AnimationEditorScreen extends Screen {
         boolean header = y < timelineTop() + HEADER;
         if (!header) {
             int part = Math.min(LAYER_NAMES.length - 1, (int) ((y - timelineTop() - HEADER) / row()));
+            if (hasControlDown() && x < TIMELINE_LEFT + LABEL_WIDTH) {
+                togglePart(part);
+                return;
+            }
             if (part != selected) {
                 pick(part);
             } else if (x < TIMELINE_LEFT + LABEL_WIDTH) {
@@ -1838,6 +2096,12 @@ public class AnimationEditorScreen extends Screen {
             } else {
                 animation.loopTo = -1;
             }
+            return true;
+        }
+        // Right click on the timeline sets or clears a looping point
+        if (button == 1 && x >= TIMELINE_LEFT + LABEL_WIDTH && x < viewRight()
+                && y >= timelineTop() && y < timelineTop() + timelineHeight()) {
+            toggleLoopPoint(Math.round(tickAtX(x)));
             return true;
         }
         if (button == 1) {
@@ -1930,7 +2194,11 @@ public class AnimationEditorScreen extends Screen {
         if (drag == DRAG_VIEW && button == 0 && Math.abs(x - pressX) <= 3 && Math.abs(y - pressY) <= 3) {
             int part = partAt(x, y);
             // Clicking the selected part again, or past the model, deselects
-            pick(part == selected ? NONE : part);
+            if (!hasControlDown()) {
+                pick(part == selected && extra == 0 ? NONE : part);
+            } else if (part >= 0) {
+                togglePart(part);
+            }
         }
         if (drag == DRAG_KEY && !dragMoved) {
             selection.clear();
@@ -2008,6 +2276,7 @@ public class AnimationEditorScreen extends Screen {
                     panY = 0.0F;
                 }
                 case GLFW.GLFW_KEY_K -> addKey();
+                case GLFW.GLFW_KEY_F -> flipKeys();
                 case GLFW.GLFW_KEY_M -> {
                     toggleMirror();
                     rebuildWidgets();
@@ -2051,6 +2320,12 @@ public class AnimationEditorScreen extends Screen {
             setValue(channel, value);
         }
 
+        /** Several parts: the field's change moves them all along one unturned axis. */
+        private void shift(float by) {
+            animation.sample(time, pose);
+            moveSelected(new org.joml.Vector3f().setComponent(channel - 3, by), pose.clone());
+        }
+
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             active = selected != NONE;
@@ -2073,7 +2348,11 @@ public class AnimationEditorScreen extends Screen {
         public boolean mouseClicked(double x, double y, int button) {
             if (button == 1 && isMouseOver(x, y)) {
                 beginEdit();
-                set(0.0F);
+                for (int part = 0; part < PART_NAMES.length; part++) {
+                    if (isSelected(part)) {
+                        setValue(part, channel, 0.0F);
+                    }
+                }
                 return true;
             }
             return super.mouseClicked(x, y, button);
@@ -2083,7 +2362,7 @@ public class AnimationEditorScreen extends Screen {
         public void onClick(double x, double y) {
             beginEdit();
             raw = channel < 3 ? 0.0F : current();
-            applied = 0.0F;
+            applied = channel < 3 ? 0.0F : raw;
         }
 
         @Override
@@ -2098,7 +2377,13 @@ public class AnimationEditorScreen extends Screen {
             }
 
             raw = Math.max(-FbaniAnimation.MAX_MOVE, Math.min(FbaniAnimation.MAX_MOVE, raw));
-            set(Math.round(raw / step) * step);
+            float value = Math.round(raw / step) * step;
+            if (extra != 0) {
+                shift(value - applied);
+                applied = value;
+            } else {
+                set(value);
+            }
         }
 
         @Override
@@ -2111,6 +2396,8 @@ public class AnimationEditorScreen extends Screen {
             float change = Math.signum((float) amount) * step();
             if (channel < 3) {
                 turn(channel, change);
+            } else if (extra != 0) {
+                shift(change);
             } else {
                 set(current() + change);
             }
@@ -2132,10 +2419,18 @@ public class AnimationEditorScreen extends Screen {
                                 button -> Minecraft.getInstance().setScreen(new AnimationEditorScreen(title)))
                         .bounds(4, 4, 100, 20)
                         .build());
+                event.addListener(Button.builder(Component.literal("Animations"),
+                                button -> Minecraft.getInstance().setScreen(new FbaniScreens.Actions(title)))
+                        .bounds(4, 28, 100, 20)
+                        .build());
             } else if (event.getScreen() instanceof PauseScreen pause) {
                 event.addListener(Button.builder(Component.literal("Animations"),
                                 button -> Minecraft.getInstance().setScreen(new FbaniScreens.Actions(pause)))
                         .bounds(4, 4, 100, 20)
+                        .build());
+                event.addListener(Button.builder(Component.literal("Movement settings"),
+                                button -> Minecraft.getInstance().setScreen(new MovementSettingsScreen(pause)))
+                        .bounds(4, 28, 100, 20)
                         .build());
             }
         }

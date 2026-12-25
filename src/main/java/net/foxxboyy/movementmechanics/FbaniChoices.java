@@ -64,11 +64,11 @@ public final class FbaniChoices {
 
     /** The name to show for a choice. */
     static String label(String choice) {
-        int bar = choice.indexOf('|');
-        if (bar >= 0) {
-            return choice.substring(bar + 1);
-        }
-        return choice.substring(0, choice.length() - FbaniAnimation.EXTENSION.length());
+        return withoutExtension(choice.substring(choice.indexOf('|') + 1));
+    }
+
+    static String withoutExtension(String name) {
+        return name.replaceFirst("(?i)\\.(fbani|emotecraft|json)$", "");
     }
 
     private static String set(FbaniAction action, String choice, FbaniAnimation animation) {
@@ -156,10 +156,14 @@ public final class FbaniChoices {
                 }
                 String key = line.substring(0, equals).strip();
 
+                if (key.equalsIgnoreCase("wall_run")) {
+                    key = FbaniAction.WALL_LEFT.name();
+                }
+
                 boolean oldTall = key.equalsIgnoreCase("cover_tall");
                 for (FbaniAction action : FbaniAction.ALL) {
-                    if (action.name().equalsIgnoreCase(key) || oldTall
-                            && (action == FbaniAction.COVER_TALL_IDLE || action == FbaniAction.COVER_TALL_WALK)) {
+                    if (action.choosable() && (action.name().equalsIgnoreCase(key) || oldTall
+                            && (action == FbaniAction.COVER_TALL_IDLE || action == FbaniAction.COVER_TALL_WALK))) {
                         String name = line.substring(equals + 1).strip();
 
                         if (valid(name)) {
@@ -179,7 +183,9 @@ public final class FbaniChoices {
         List<String> lines = new ArrayList<>();
         for (FbaniAction action : FbaniAction.ALL) {
             if (FILES[action.ordinal()] != null) {
-                lines.add(action.name().toLowerCase(java.util.Locale.ROOT) + "=" + FILES[action.ordinal()]);
+                String key = action == FbaniAction.WALL_LEFT ? "wall_run"
+                        : action.name().toLowerCase(java.util.Locale.ROOT);
+                lines.add(key + "=" + FILES[action.ordinal()]);
             }
         }
         try {

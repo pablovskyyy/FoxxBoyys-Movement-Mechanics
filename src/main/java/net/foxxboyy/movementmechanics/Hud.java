@@ -59,6 +59,30 @@ public class Hud {
     private static final int READY = 0xFFFFFFFF;
     private static final int FILLING = 0xFFEBC337;
 
+    private static final int CLIMB_WIDTH = 40;
+
+    /** Under the crosshair from the first climbing tick until the time comes back. */
+    @SubscribeEvent
+    public static void drawClimbTime(RenderGuiEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.options.hideGui || player.isSpectator() || !Config.SPEC.isLoaded()
+                || !Config.PICK_CLIMB_ENABLED.get()) {
+            return;
+        }
+
+        float left = SlideClient.pickClimbLeft();
+        if (left >= 1.0F) {
+            return;
+        }
+
+        GuiGraphics gui = event.getGuiGraphics();
+        int x = (gui.guiWidth() - CLIMB_WIDTH) / 2;
+        int y = gui.guiHeight() / 2 + 12;
+        gui.fill(x - 1, y - 1, x + CLIMB_WIDTH + 1, y + 3, BACKGROUND);
+        gui.fill(x, y, x + Math.round(CLIMB_WIDTH * left), y + 2, READY);
+    }
+
     @SubscribeEvent
     public static void drawGrappleCharges(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();

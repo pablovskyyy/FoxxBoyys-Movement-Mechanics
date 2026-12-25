@@ -12,10 +12,10 @@ import java.util.List;
 public final class FbaniAnimation {
     public static final String EXTENSION = ".fbani";
 
-    public static final String[] PARTS = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "tool"};
+    public static final String[] PARTS = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "tool", "off_tool"};
 
     /** The same parts as files write them. PARTS holds the long names, which old files use. */
-    private static final String[] SHORT_PARTS = {"h", "b", "ra", "la", "rl", "ll", "t"};
+    private static final String[] SHORT_PARTS = {"h", "b", "ra", "la", "rl", "ll", "t", "ot"};
     public static final int CHANNELS = 6;
     public static final int POSE_SIZE = PARTS.length * CHANNELS;
     public static final int MAX_TICK = 128;
@@ -23,12 +23,14 @@ public final class FbaniAnimation {
     public static final float MAX_MOVE = 32.0F;
 
     public static final int TOOL = 6;
+    /** What the other hand holds. */
+    public static final int OFF_TOOL = 7;
 
     /** A bit for every part: a key with this mask is on every layer. */
     public static final int ALL_PARTS = (1 << PARTS.length) - 1;
 
     public static int partner(int part) {
-        return part >= 2 && part < TOOL ? part ^ 1 : -1;
+        return part >= 2 && part < PARTS.length ? part ^ 1 : -1;
     }
 
     public static float mirrored(int channel, float value) {
@@ -339,6 +341,26 @@ public final class FbaniAnimation {
                 key.parts = used;
             }
         }
+    }
+
+    /** The same animation with left and right swapped. */
+    FbaniAnimation mirrored() {
+        FbaniAnimation flipped = copy();
+        for (Key key : flipped.keys) {
+            mirror(key.pose);
+            int parts = 0;
+            for (int part = 0; part < PARTS.length; part++) {
+                if (key.has(part)) {
+                    int other = partner(part);
+                    parts |= 1 << (other < 0 ? part : other);
+                }
+            }
+            key.parts = parts;
+        }
+        for (int part = 0; part < PARTS.length; part++) {
+            flipped.sway[part] = sway[partner(part) < 0 ? part : partner(part)];
+        }
+        return flipped;
     }
 
     public FbaniAnimation copy() {

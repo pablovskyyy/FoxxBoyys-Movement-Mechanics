@@ -22,9 +22,12 @@ public class ItemInHandLayerMixin {
             shift = At.Shift.AFTER))
     private void moveTool(LivingEntity entity, ItemStack item, ItemDisplayContext context, HumanoidArm arm,
                           PoseStack stack, MultiBufferSource buffer, int light, CallbackInfo ci) {
-        if (entity instanceof Player player && arm == player.getMainArm()
-                && !GunCompat.isGun(item)) {
-            FbaniTool.apply(player, arm == HumanoidArm.LEFT, stack);
+        if (entity instanceof Player player && !GunCompat.isGun(item)) {
+            if (arm == player.getMainArm()) {
+                FbaniTool.apply(player, arm == HumanoidArm.LEFT, stack);
+            } else {
+                FbaniTool.applyOff(player, arm == HumanoidArm.LEFT, stack);
+            }
         }
     }
 }

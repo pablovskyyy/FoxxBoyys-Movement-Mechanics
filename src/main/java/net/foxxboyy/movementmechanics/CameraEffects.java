@@ -138,7 +138,13 @@ public class CameraEffects {
         double shakeEnd = Math.max(ClientConfig.SHAKE_FULL_SPEED.get(), shakeStart + 0.05);
         float shakeTarget = (float) Mth.clamp((speed - shakeStart) / (shakeEnd - shakeStart), 0.0, 1.0);
 
-        shake = ease(shake, shakeTarget, 0.08F);
+        // Scraping down a wall while hanging on it: harder the faster you sink
+        boolean scraping = SlideClient.isGrabbing(player) && dy < -0.01;
+        if (scraping) {
+            shakeTarget = Math.max(shakeTarget, (float) Mth.clamp(0.25 - dy * 1.5, 0.0, 0.8));
+        }
+
+        shake = ease(shake, shakeTarget, scraping ? 0.25F : 0.08F);
 
         double lagMax = ClientConfig.CAMERA_FALL_LAG.get();
         double dipMax = ClientConfig.CAMERA_LAND_DIP.get();

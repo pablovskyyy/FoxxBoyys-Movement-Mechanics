@@ -102,7 +102,17 @@ public class SlideClient {
     private static boolean pickClimbing = false;
     private static double pickClimbY = 0;
     private static double pickClimbed = 0;
-    private static final double PICK_CLIMB_SPEED = 0.1176; // same as a ladder
+    private static final double PICK_CLIMB_SPEED = 0.06; // about half a ladder
+    private static final double PICK_STRAFE_SPEED = 0.1;
+    private static int pickClimbTicks = 0;
+    private static final double AIR_LEDGE_STEP = 0.2;
+    // Height of the last footing, for the Balanced wall run limit
+    private static double takeoffY = 0;
+    // Set by a real fall, so pickaxes can't catch you until you land. A jump stays under this height
+    private static boolean pickFallBlocked = false;
+    private static final double PICK_FALL_BLOCKS = 3.0;
+    // Extra sinking per tick while grabbing in the heaviest armor
+    private static final double GRAB_ARMOR_GRAVITY = 0.012;
     private static int wallLostTicks = 0;
     private static final int WALL_GAP_TICKS = 5;
 
@@ -130,6 +140,10 @@ public class SlideClient {
         }
 
         double max = Config.LEDGE_STEP_HEIGHT.get();
+        // In the air only clip over a small lip, or a jump short of the top snaps you onto the wall
+        if (!player.onGround() && !GrappleClient.isHooked()) {
+            max = Math.min(max, AIR_LEDGE_STEP);
+        }
 
         for (double up = 0.0625; up <= max; up += 0.0625) {
             double lift = up + 0.001;
@@ -262,10 +276,20 @@ public class SlideClient {
             return;
         }
 
-        // Climbing with a pickaxe in each hand: like a ladder, but only up (sneak to hang)
+        // Climbing with a pickaxe in each hand: up and sideways (sneak to hang), for a limited time
+        if (player.onGround() || player.isInWater()) {
+            pickClimbTicks = 0;
+            pickFallBlocked = false;
+        } else if (fallPeak - player.getY() > PICK_FALL_BLOCKS) {
+            pickFallBlocked = true;
+        }
+
         if (airOk && !sliding && !player.isInWater() && !player.getAbilities().flying && !player.isPassenger()
                 && !player.isFallFlying() && ClimbPacket.canClimb(player)
-                && (mc.options.keyUp.isDown() || (wasPickClimbing && player.isShiftKeyDown()))
+                && !pickFallBlocked
+                && pickClimbTicks < Config.PICK_CLIMB_MAX_SECONDS.get() * 20
+                && (mc.options.keyUp.isDown() || (wasPickClimbing && (player.isShiftKeyDown()
+                || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown())))
                 && pickWall(player)) {
             if (wallRunning) {
                 endWallRun(false);
@@ -287,8 +311,13 @@ public class SlideClient {
             momentumActive = false;
             fallTicks = 0;
             player.fallDistance = 0;
-            player.setDeltaMovement(wallDirPick.x * WALL_PRESS,
-                    player.isShiftKeyDown() ? 0 : PICK_CLIMB_SPEED, wallDirPick.z * WALL_PRESS);
+            pickClimbTicks++;
+            // 1 is left and -1 right, along the wall
+            int side = (mc.options.keyLeft.isDown() ? 1 : 0) - (mc.options.keyRight.isDown() ? 1 : 0);
+            double strafe = side * PICK_STRAFE_SPEED;
+            boolean up = mc.options.keyUp.isDown() && !player.isShiftKeyDown();
+            player.setDeltaMovement(wallDirPick.x * WALL_PRESS + wallDirPick.z * strafe,
+                    up ? PICK_CLIMB_SPEED : 0, wallDirPick.z * WALL_PRESS - wallDirPick.x * strafe);
             impactVy = 0;
             return;
         }
@@ -420,7 +449,7 @@ public class SlideClient {
             WallEntry best = null;
 
             for (Vec3 dir : DIRS) {
-                if (!wallAt(player, dir)) {
+                if (!runnableWallAt(player, dir)) {
                     continue;
                 }
 
@@ -432,7 +461,8 @@ public class SlideClient {
                 }
             }
 
-            if (best != null && best.speed() >= Config.WALL_RUN_MIN_SPEED.get()) {
+            if (best != null && best.speed() >= Config.WALL_RUN_MIN_SPEED.get()
+                    && player.getY() <= wallRunCeiling() + 0.1) {
                 if (sliding) {
                     stop();
                 }
@@ -481,6 +511,9 @@ public class SlideClient {
         if (wallRunning) {
             boolean onHoney = touches(player, wallDir.x, wallDir.z, Config.WALL_CHECK_DISTANCE.get() + 0.07, net.minecraft.world.level.block.Blocks.HONEY_BLOCK);
             double speed = onHoney ? runSpeed * 0.4 : runSpeed;
+            if (!grabbing) {
+                runVy = Math.min(runVy, Math.max(0.0, wallRunCeiling() - player.getY()));
+            }
             stepAroundEdge(player, runDir.scale(speed));
             // No pull into the wall over a gap, so the far edge doesn't catch
             double press = wallLostTicks > 0 ? 0 : WALL_PRESS;
@@ -579,6 +612,9 @@ public class SlideClient {
         boolean onGround = player.onGround();
         boolean resetPeak = onGround || wallRunning || player.isInWater() || player.onClimbable()
                 || player.isFallFlying() || player.getAbilities().flying;
+        if (onGround || player.isInWater() || player.onClimbable() || player.getAbilities().flying) {
+            takeoffY = player.getY();
+        }
         double fallHeight = fallPeak - player.getY();
         fallPeak = resetPeak ? player.getY() : Math.max(fallPeak, player.getY());
         boolean wasOnGround = previousOnGround;
@@ -592,6 +628,12 @@ public class SlideClient {
 
         System.arraycopy(moveHistory, 0, moveHistory, 1, moveHistory.length - 1);
         moveHistory[0] = prevMove;
+
+        // Keeps the body square to the wall instead of turning into the sideways movement
+        if (pickClimbing) {
+            float wallYaw = (float) Math.toDegrees(Math.atan2(-wallDirPick.x, wallDirPick.z));
+            player.yBodyRot = net.minecraft.util.Mth.approachDegrees(player.yBodyRotO, wallYaw, 35.0F);
+        }
 
         boolean landedNow = !wasOnGround
                 && onGround
@@ -617,22 +659,23 @@ public class SlideClient {
                         net.minecraft.core.BlockPos.containing(player.getX(), player.getY() - 0.2, player.getZ())))
                 .is(net.minecraft.world.level.block.Blocks.SLIME_BLOCK)) {
             Vec3 d = player.getDeltaMovement();
-            player.setDeltaMovement(d.x, velocityForHeight(fallHeight * 0.75), d.z);
+            double kept = Config.mode() == MovementMode.KARLSON ? 0.9 : 0.75;
+            player.setDeltaMovement(d.x, velocityForHeight(fallHeight * kept), d.z);
             // Not a jump: otherwise the normal jump height overwrites the bounce next tick
             player.setOnGround(false);
             onGround = false;
             previousOnGround = false;
         }
 
-        // Running or sliding into slime throws you back with half the energy
+        // Running or sliding into slime throws you back with half the energy (90% of it in Karlson)
         if (player.horizontalCollision && !wallRunning && (sliding || !player.isSuppressingBounce())) {
             boolean hitX = touches(player, Math.signum(prevMove.x), 0, 0.1, net.minecraft.world.level.block.Blocks.SLIME_BLOCK) && Math.abs(prevMove.x) > 0.1;
             boolean hitZ = touches(player, 0, Math.signum(prevMove.z), 0.1, net.minecraft.world.level.block.Blocks.SLIME_BLOCK) && Math.abs(prevMove.z) > 0.1;
 
             if (hitX || hitZ) {
-                // Half the energy is sqrt(0.5) of the speed
+                // Keeping a share of the energy means keeping its square root of the speed
                 Vec3 v = new Vec3(hitX ? -prevMove.x : prevMove.x, 0, hitZ ? -prevMove.z : prevMove.z)
-                        .scale(Math.sqrt(0.5));
+                        .scale(Math.sqrt(Config.mode() == MovementMode.KARLSON ? 0.9 : 0.5));
                 double vy = player.getDeltaMovement().y;
 
                 if (sliding) {
@@ -681,11 +724,17 @@ public class SlideClient {
             runSpeed *= Config.WALL_RUN_FRICTION.get();
             // Honey lets you sink, but only slowly
             boolean onHoney = touches(player, wallDir.x, wallDir.z, Config.WALL_CHECK_DISTANCE.get() + 0.07, net.minecraft.world.level.block.Blocks.HONEY_BLOCK);
-            runVy = onHoney ? -0.03 : Math.max(runVy - Config.WALL_RUN_GRAVITY.get(), -WALL_RUN_MAX_FALL);
+            double gravity = Config.WALL_RUN_GRAVITY.get();
+            if (grabbing) {
+                // 0 with no armor (or leather and chain) up to 1 in full netherite
+                double weight = Math.min(1.0, (1.0 - ArmorMomentum.buildUpMultiplier(player)) / 0.45);
+                gravity += GRAB_ARMOR_GRAVITY * weight;
+            }
+            runVy = onHoney ? -0.03 : Math.max(runVy - gravity, -WALL_RUN_MAX_FALL);
             player.fallDistance = 0;
 
             // Small gaps and lower blocks don't end the run straight away
-            wallLostTicks = wallAt(player, wallDir) ? 0 : wallLostTicks + 1;
+            wallLostTicks = (grabbing ? wallAt(player, wallDir) : runnableWallAt(player, wallDir)) ? 0 : wallLostTicks + 1;
             boolean lostWall = wallLostTicks > (grabbing ? 0 : WALL_GAP_TICKS)
                     || touches(player, wallDir.x, wallDir.z, Config.WALL_CHECK_DISTANCE.get() + 0.07,
                     net.minecraft.world.level.block.Blocks.SLIME_BLOCK);
@@ -1032,6 +1081,12 @@ public class SlideClient {
         return false;
     }
 
+    /** Share of the pickaxe climbing time left: 1 when untouched, 0 when used up. */
+    static float pickClimbLeft() {
+        int max = Config.PICK_CLIMB_MAX_SECONDS.get() * 20;
+        return Math.max(0.0F, 1.0F - (float) pickClimbTicks / max);
+    }
+
     public static boolean isPickClimbing(net.minecraft.world.entity.player.Player player) {
         return pickClimbing && player == Minecraft.getInstance().player;
     }
@@ -1098,13 +1153,31 @@ public class SlideClient {
         return new WallEntry(alongDir, speed);
     }
 
+    /** In Balanced a wall run can't take you above the top of a normal jump. */
+    private static double wallRunCeiling() {
+        if (Config.mode() != MovementMode.BALANCED) {
+            return Double.MAX_VALUE;
+        }
+        double jump = Config.NORMAL_JUMP_HEIGHT.get();
+        return takeoffY + (jump > 0 ? jump : 1.25);
+    }
+
     private static boolean wallAt(LocalPlayer player, Vec3 dir) {
+        return wallAt(player, dir, Config.WALL_MIN_SIZE.get(), 0.0);
+    }
+
+    /** Running needs two blocks of wall beside you, up to head height, so you can't run along the top edge. */
+    private static boolean runnableWallAt(LocalPlayer player, Vec3 dir) {
+        return wallAt(player, dir, Math.max(2.0, Config.WALL_MIN_SIZE.get()), 1.5);
+    }
+
+    /** A wall at least minSize tall that reaches at least minReach above the feet. */
+    private static boolean wallAt(LocalPlayer player, Vec3 dir, double minSize, double minReach) {
         double dist = Config.WALL_CHECK_DISTANCE.get();
 
         if (touches(player, dir.x, dir.z, dist + 0.07, net.minecraft.world.level.block.Blocks.SLIME_BLOCK)) {
             return false;
         }
-        double minSize = Config.WALL_MIN_SIZE.get();
 
         AABB box = player.getBoundingBox();
 
@@ -1141,7 +1214,7 @@ public class SlideClient {
                 boolean touchesBody = runTop > box.minY && runStart < box.maxY;
                 boolean tallEnough = (runTop - runStart) + 2.0 * WALL_SAMPLE_STEP >= minSize;
 
-                if (touchesBody && tallEnough) {
+                if (touchesBody && tallEnough && runTop >= box.minY + minReach) {
                     return true;
                 }
 

@@ -193,6 +193,8 @@ public class HumanoidModelMixin {
         boolean hooked = GrappleClient.ropeEnd(player, 1.0F) != null;
         boolean armsBusy = hooked || player.isUsingItem() || player.swinging
                 || SlideAnimation.holdingKatana(player);
+        // Moving on foot swings the arms the same with or without the katana
+        boolean handsBusy = hooked || player.isUsingItem() || player.swinging;
 
         float prone = SlideAnimation.proneBlend(player);
         if (prone > 0.0F) {
@@ -220,15 +222,15 @@ public class HumanoidModelMixin {
             BuiltInAnimations.Clip clip = running ? BuiltInAnimations.RUN : BuiltInAnimations.WALK;
 
             double pace = net.foxxboyy.movementmechanics.FbaniPlayback.groundTicks(player, age, running) / 20.0;
-            play(clip, (float) (pace % clip.length()) * direction, ground, armsBusy, look);
+            play(clip, (float) (pace % clip.length()) * direction, ground, handsBusy, look);
         }
         float jump = free * SlideAnimation.jumpBlend(player);
         if (jump > 0.001F) {
-            play(BuiltInAnimations.JUMP, seconds, jump, armsBusy, look);
+            play(BuiltInAnimations.JUMP, seconds, jump, handsBusy, look);
         }
         float fall = free * SlideAnimation.fallBlend(player);
         if (fall > 0.001F) {
-            play(BuiltInAnimations.FALL, seconds, fall, armsBusy, look);
+            play(BuiltInAnimations.FALL, seconds, fall, handsBusy, look);
         }
 
         if (climbing && !hooked) {
@@ -871,7 +873,7 @@ public class HumanoidModelMixin {
             hat.copyFrom(head);
         }
 
-        float[][] now = lastPose.computeIfAbsent(player, p -> new float[7][7]);
+        float[][] now = lastPose.computeIfAbsent(player, p -> new float[7][14]);
         for (int i = 0; i < parts.length; i++) {
             ModelPart part = parts[i];
             scratch.rotationZYX(part.zRot, part.yRot, part.xRot);
