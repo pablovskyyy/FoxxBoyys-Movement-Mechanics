@@ -60,5 +60,15 @@ public final class SlideParticles {
                     z + (level.random.nextDouble() - 0.5) * 0.5,
                     -dx / speed, 1.0, -dz / speed);
         }
+        if (Rainbow.on(player)) {
+            Rainbow.dust(level, x, player.getY() + 0.2, z, count);
+            for (int i = 0; i < count; i++) {
+                level.addParticle(ParticleTypes.ELECTRIC_SPARK,
+                        x + (level.random.nextDouble() - 0.5) * 0.8,
+                        player.getY() + level.random.nextDouble() * 0.6,
+                        z + (level.random.nextDouble() - 0.5) * 0.8,
+                        -dx / speed, 0.3, -dz / speed);
+            }
+        }
     }
 }

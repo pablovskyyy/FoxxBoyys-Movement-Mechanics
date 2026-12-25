@@ -96,8 +96,6 @@ public class GrappleClient {
     private static final int MAX_DELAY_TICKS = 7;
     private static final double BLOCKS_PER_DELAY_TICK = 6.0;
 
-    private static final double LOCK_SWITCH_FACTOR = 0.75;
-    private static final double LOCK_MAX_DRIFT_SQ = 1.25 * 1.25;
     private static final double AIMING_DOWN_THRESHOLD = -0.35;
 
     private static final double MOB_MAX_SNAP_RADIUS = 0.35;
@@ -126,6 +124,8 @@ public class GrappleClient {
     private static float viewPitchRate = 0;
     private static double ropeTarget = 0;
     private static double initialAttachSpeed = 0.0;
+    private static final double FREE_SPIN_SPEED = 0.15;
+    private static double lastSpin = -1.0;
 
     private static final Map<Integer, RemoteRope> REMOTE_ROPES = new HashMap<>();
 
@@ -693,6 +693,7 @@ public class GrappleClient {
     }
 
     private static void attach(LocalPlayer player, Target target) {
+        lastSpin = -1.0;
         Vec3 raw = target.isEntity() ? entityAnchor(target.entity()) : target.point();
         Vec3 point = SableCompat.toWorld(player.level(), raw);
         double distance = center(player).distanceTo(point);
@@ -895,8 +896,39 @@ public class GrappleClient {
             }
         }
 
-        player.setDeltaMovement(capVelocity(player, v, armorMult).add(anchorCarry));
+        v = limitSpin(player, capVelocity(player, v, armorMult));
+        player.setDeltaMovement(v.add(anchorCarry));
         turnWithRope(player);
+    }
+
+    /**
+     * Stops circling around the anchor from building up speed. A real rope can't add spin around
+     * the vertical axis (radius * sideways speed), so that value may shrink but never grow.
+     * Back and forth swings pass under the anchor, have no spin, and can still be pumped.
+     */
+    private static Vec3 limitSpin(LocalPlayer player, Vec3 v) {
+        if (player.onGround() || player.isInWater()) {
+            lastSpin = -1.0;
+            return v;
+        }
+        Vec3 r = center(player).subtract(anchor);
+        double radius = r.horizontalDistance();
+        if (radius < 1.0E-3) {
+            return v;
+        }
+        double tx = -r.z / radius;
+        double tz = r.x / radius;
+        double sideways = v.x * tx + v.z * tz;
+        if (lastSpin >= 0) {
+            double allowed = Math.max(lastSpin / radius, FREE_SPIN_SPEED);
+            if (Math.abs(sideways) > allowed) {
+                double excess = sideways - Math.copySign(allowed, sideways);
+                v = v.subtract(tx * excess, 0, tz * excess);
+                sideways -= excess;
+            }
+        }
+        lastSpin = Math.abs(sideways) * radius;
+        return v;
     }
 
     private static void skipGroundFriction(LocalPlayer player, GrappleStyle style, boolean pulling) {
@@ -1069,7 +1101,7 @@ public class GrappleClient {
 
             for (double t = 2.0; t <= range; t += 1.0) {
                 Vec3 rayPoint = localEye.add(localLook.scale(t));
-                Vec3 candidate = nearestSurfaceForRay(level, eye, look, rayPoint, radius, aimingDown);
+                Vec3 candidate = nearestSurfaceForRay(level, eye, look, localEye, localLook, rayPoint, radius, range, aimingDown);
 
                 if (candidate == null) {
                     continue;
@@ -1079,27 +1111,6 @@ public class GrappleClient {
                 if (score < bestScore && clearLine(level, player, eye, candidate)) {
                     bestScore = score;
                     bestCandidate = candidate;
-                }
-            }
-        }
-
-        if (lockedPreview != null) {
-            Vec3 locked = SableCompat.toWorld(level, lockedPreview);
-            boolean stillInRange = !SableCompat.isOrphaned(level, lockedPreview) && locked.distanceToSqr(eye) <= rangeSq;
-            boolean stillClear = stillInRange && clearLine(level, player, eye, lockedPreview);
-            boolean stillAllowed = aimingDown
-                    || (!isUnwantedSideOrFloor(locked, eye, look) && !isFarBelowAim(locked, eye, look));
-
-            if (stillInRange && stillClear && stillAllowed) {
-                double lockedScore = rayScore(eye, look, locked);
-                double driftSq = bestCandidate != null
-                        ? locked.distanceToSqr(SableCompat.toWorld(level, bestCandidate))
-                        : 0.0;
-
-                if (bestCandidate == null
-                        || driftSq <= LOCK_MAX_DRIFT_SQ
-                        || bestScore >= lockedScore * LOCK_SWITCH_FACTOR) {
-                    return pointTarget(player, lockedPreview);
                 }
             }
         }
@@ -1316,8 +1327,8 @@ public class GrappleClient {
         return best;
     }
 
-    private static Vec3 nearestSurfaceForRay(Level level, Vec3 eye, Vec3 look, Vec3 rayPoint,
-                                             double radius, boolean aimingDown) {
+    private static Vec3 nearestSurfaceForRay(Level level, Vec3 eye, Vec3 look, Vec3 localEye, Vec3 localLook,
+                                             Vec3 rayPoint, double radius, double range, boolean aimingDown) {
         int reach = (int) Math.ceil(radius);
         BlockPos origin = BlockPos.containing(rayPoint);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -1341,11 +1352,20 @@ public class GrappleClient {
                     }
 
                     for (AABB box : shape.toAabbs()) {
-                        double cx = Mth.clamp(rayPoint.x, pos.getX() + box.minX, pos.getX() + box.maxX);
-                        double cy = Mth.clamp(rayPoint.y, pos.getY() + box.minY, pos.getY() + box.maxY);
-                        double cz = Mth.clamp(rayPoint.z, pos.getZ() + box.minZ, pos.getZ() + box.maxZ);
+                        // Walk to the closest pair of points on the ray and the box, so the
+                        // result slides with the aim instead of stepping between ray samples
+                        Vec3 onRay = rayPoint;
+                        double cx = 0, cy = 0, cz = 0;
+                        for (int i = 0; i < 24; i++) {
+                            cx = Mth.clamp(onRay.x, pos.getX() + box.minX, pos.getX() + box.maxX);
+                            cy = Mth.clamp(onRay.y, pos.getY() + box.minY, pos.getY() + box.maxY);
+                            cz = Mth.clamp(onRay.z, pos.getZ() + box.minZ, pos.getZ() + box.maxZ);
+                            double t = (cx - localEye.x) * localLook.x + (cy - localEye.y) * localLook.y
+                                    + (cz - localEye.z) * localLook.z;
+                            onRay = localEye.add(localLook.scale(Mth.clamp(t, 2.0, range)));
+                        }
 
-                        if (rayPoint.distanceToSqr(cx, cy, cz) > maxDistSq) {
+                        if (onRay.distanceToSqr(cx, cy, cz) > maxDistSq) {
                             continue;
                         }
 
@@ -1485,7 +1505,6 @@ public class GrappleClient {
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
         VertexConsumer consumer = buffers.getBuffer(RenderType.debugQuads());
         Matrix4f matrix = poseStack.last().pose();
-        RopeStyle style = RopeStyle.current();
 
         for (Player owner : player.level().players()) {
             if (!owner.isAlive() || owner.isRemoved()) {
@@ -1502,7 +1521,7 @@ public class GrappleClient {
                     : ropeHand(owner, partial, rope.end());
 
             Vec3 tip = from.lerp(rope.end(), rope.extent());
-            ribbon(consumer, matrix, from, tip, cam, style);
+            ribbon(consumer, matrix, from, tip, cam, RopeStyle.current(owner));
         }
 
         if (showIndicator) {
@@ -1630,7 +1649,7 @@ public class GrappleClient {
         boolean loaded = clientConfigLoaded();
         float radius = loaded ? (float) ClientConfig.DOT_SIZE.get() : 0.1F;
         int sides = loaded ? ClientConfig.DOT_SIDES.get() : 12;
-        int rgb = parseHexRgb(loaded ? ClientConfig.DOT_COLOR.get() : "#EB1E1E", 0xEB1E1E);
+        int rgb = Rainbow.color(parseHexRgb(loaded ? ClientConfig.DOT_COLOR.get() : "#EB1E1E", 0xEB1E1E), 0.5F);
         int a = loaded ? ClientConfig.DOT_ALPHA.get() : 255;
 
         disc(consumer, matrix, center, left, up, radius, sides,
@@ -1668,10 +1687,11 @@ public class GrappleClient {
     }
 
     private record RopeStyle(float halfWidth, int r, int g, int b, int a) {
-        static RopeStyle current() {
+        static RopeStyle current(Player owner) {
             boolean loaded = clientConfigLoaded();
             float halfWidth = loaded ? (float) ClientConfig.ROPE_HALF_WIDTH.get() : 0.022F;
-            int rgb = parseHexRgb(loaded ? ClientConfig.ROPE_COLOR.get() : "#000000", 0x000000);
+            int rgb = Rainbow.on(owner) ? Rainbow.hue(0)
+                    : parseHexRgb(loaded ? ClientConfig.ROPE_COLOR.get() : "#000000", 0x000000);
             int a = loaded ? ClientConfig.ROPE_ALPHA.get() : 255;
             return new RopeStyle(halfWidth, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, a);
         }

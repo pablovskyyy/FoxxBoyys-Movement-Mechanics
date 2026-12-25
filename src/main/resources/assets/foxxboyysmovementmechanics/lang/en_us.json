@@ -249,5 +249,13 @@
   "foxxboyysmovementmechanics.configuration.grappleSliceCooldownSeconds": "Katana Slice Cooldown (seconds)",
   "foxxboyysmovementmechanics.configuration.balanced": "Balanced",
   "foxxboyysmovementmechanics.configuration.balanced.title": "Balanced",
-  "foxxboyysmovementmechanics.configuration.wallGrabEnabled": "Wall Grab"
+  "foxxboyysmovementmechanics.configuration.wallGrabEnabled": "Wall Grab",
+  "foxxboyysmovementmechanics.configuration.pickClimbEnabled": "Pickaxe Climbing",
+  "foxxboyysmovementmechanics.configuration.pickClimbMaxSeconds": "Pickaxe Climb Time (seconds)",
+  "foxxboyysmovementmechanics.configuration.menu": "Settings Menu",
+  "foxxboyysmovementmechanics.configuration.menu.title": "Settings Menu",
+  "foxxboyysmovementmechanics.configuration.menuPlayers": "Menu Players",
+  "foxxboyysmovementmechanics.configuration.menuPlayerParticles": "Menu Player Particles",
+  "foxxboyysmovementmechanics.configuration.menuPlayerSounds": "Menu Player Sounds",
+  "foxxboyysmovementmechanics.configuration.menuPlayerRainbow": "Menu Rainbow Mode"
 }

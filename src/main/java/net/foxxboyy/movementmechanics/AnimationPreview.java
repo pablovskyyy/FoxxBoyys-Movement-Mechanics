@@ -69,27 +69,6 @@ final class AnimationPreview {
         stack.popPose();
     }
 
-    /** Like draw, at a given tick, turned by yaw and tipped by roll (clockwise) around the middle. */
-    void drawMoving(GuiGraphics graphics, FbaniAnimation animation, float ticks, float x, float y,
-                    float scale, float yaw, float roll) {
-        java.util.Arrays.fill(pose, 0.0F);
-        animation.sample(animation.lastTick() == 0 ? 0.0F : animation.looped(ticks), pose);
-        applyPose();
-        graphics.flush();
-        PoseStack stack = graphics.pose();
-        stack.pushPose();
-        stack.translate(x, y, 100.0F);
-        stack.mulPose(Axis.ZP.rotationDegrees(roll));
-        stack.scale(scale, scale, -scale);
-        stack.mulPose(Axis.YP.rotationDegrees(yaw));
-        stack.translate(0.0F, -0.5F, 0.0F);
-        Lighting.setupForEntityInInventory();
-        model.renderToBuffer(stack, graphics.bufferSource().getBuffer(skin), 0xF000F0, OverlayTexture.NO_OVERLAY);
-        graphics.flush();
-        Lighting.setupFor3DItems();
-        stack.popPose();
-    }
-
     private void applyPose() {
         for (int i = 0; i < parts.length; i++) {
             FbaniRig.place(parts[i], i, pose, 0.0F, 0.0F);

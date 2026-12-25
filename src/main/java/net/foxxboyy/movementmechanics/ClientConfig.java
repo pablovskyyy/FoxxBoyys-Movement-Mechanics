@@ -31,6 +31,10 @@ public class ClientConfig {
         public int get() {
             return value.get();
         }
+
+        void set(int to) {
+            value.set(to);
+        }
     }
 
     public static final class BoolSetting {
@@ -163,6 +167,16 @@ public class ClientConfig {
     public static final IntSetting MOB_INDICATOR_SLICE_ALPHA;
 
     public static final BoolSetting SLIDE_PARTICLES_ENABLED;
+
+    public static final IntSetting MENU_PLAYERS;
+    public static final BoolSetting MENU_PARTICLES;
+    public static final BoolSetting MENU_SOUNDS;
+    public static final BoolSetting MENU_RAINBOW;
+    public static final BoolSetting VINTAGE;
+    public static final BoolSetting WARTIME;
+    public static final BoolSetting SUPERHERO;
+    public static final BoolSetting UPSIDE_DOWN;
+    public static final BoolSetting PAPER;
 
     public static final BoolSetting PRESET_KEYBINDS;
     public static final ModConfigSpec SPEC;
@@ -344,6 +358,24 @@ public class ClientConfig {
         SLIDE_PARTICLES_ENABLED = bool("slideParticlesEnabled",
                 "Kick up bits of the ground under sliding players (yourself and others). Only changes what you see",
                 true);
+
+        BUILDER.pop();
+
+        BUILDER.push("menu");
+
+        MENU_PLAYERS = num("menuPlayers",
+                "How many players move around behind the movement settings menu (0 = none). "
+                        + "They use the skins of random other players on the server, or yours and default ones",
+                0, 12, 3);
+        MENU_PARTICLES = bool("menuPlayerParticles", "Dust and sparks from the menu players", true);
+        MENU_SOUNDS = bool("menuPlayerSounds", "Jump, landing and rope sounds from the menu players", true);
+        VINTAGE = bool("vintageMode", "Makes the game look like a film from the 1920s", false);
+        WARTIME = bool("wartimeMode", "Makes the game look like a newsreel from the 1940s", false);
+        SUPERHERO = bool("superheroMode", "Grades the game like a superhero blockbuster", false);
+        UPSIDE_DOWN = bool("upsideDownMode", "Turns the world upside down", false);
+        PAPER = bool("paperMode", "Makes the game look drawn on paper", false);
+        MENU_RAINBOW = bool("menuPlayerRainbow",
+                "Rainbow ropes and particles, with lightning sparks when sliding", false);
 
         BUILDER.pop();
 

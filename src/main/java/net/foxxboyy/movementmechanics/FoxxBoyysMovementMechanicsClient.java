@@ -21,6 +21,16 @@ public class FoxxBoyysMovementMechanicsClient {
 
     @SubscribeEvent
     static void onClientSetup(FMLClientSetupEvent event) {
+        // The modes only last until the game is closed
+        event.enqueueWork(() -> {
+            ClientConfig.setAll(ClientConfig.MENU_RAINBOW, false);
+            ClientConfig.setAll(ClientConfig.VINTAGE, false);
+            ClientConfig.setAll(ClientConfig.WARTIME, false);
+            ClientConfig.setAll(ClientConfig.SUPERHERO, false);
+            ClientConfig.setAll(ClientConfig.UPSIDE_DOWN, false);
+            ClientConfig.setAll(ClientConfig.PAPER, false);
+            ClientConfig.SPEC.save();
+        });
         FoxxBoyysMovementMechanics.LOGGER.info("HELLO FROM CLIENT SETUP");
         FoxxBoyysMovementMechanics.LOGGER.info("MINECRAFT NAME >> {}", Minecraft.getInstance().getUser().getName());
     }

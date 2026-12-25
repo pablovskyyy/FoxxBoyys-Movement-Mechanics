@@ -238,6 +238,7 @@ final class FbaniScreens {
             protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
                 graphics.fill(getX(), getY(), getX() + width, getY() + height,
                         active && isHoveredOrFocused() ? 0xC0303030 : 0x90000000);
+                RainbowMenus.paint(graphics, this);
                 preview.draw(graphics, animation.get(), null, getX() + width / 2, getY() + 32, 24.0F);
                 renderScrollingString(graphics, Minecraft.getInstance().font, getMessage(), getX() + 3,
                         getY() + height - 13, getX() + width - 3, getY() + height - 2, active ? 0xFFFFFF : 0x777777);
@@ -357,6 +358,7 @@ final class FbaniScreens {
             protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
                 graphics.fill(getX(), getY(), getX() + width, getY() + height,
                         isHovered() ? 0xC0404040 : 0x90000000);
+                RainbowMenus.paint(graphics, this);
                 preview.draw(graphics, current(action),
                         action == FbaniAction.COVER_TALL_WALK ? current(FbaniAction.COVER_TALL_IDLE) : null,
                         getX() + width / 2, getY() + 31, 23.0F);

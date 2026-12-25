@@ -360,7 +360,7 @@ public class CameraEffects {
                         continue;
                     }
 
-                    graphics.fill(x - 1, y - 1, x + 1, y + 1, (a << 24) | 0xFFFFFF);
+                    graphics.fill(x - 1, y - 1, x + 1, y + 1, (a << 24) | Rainbow.color(0xFFFFFF, s.cos * 0.16F));
                 }
             }
         });

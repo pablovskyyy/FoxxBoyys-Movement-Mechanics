@@ -220,7 +220,7 @@ public class SlideAnimation {
             {0.75F, 0.25F}, {0.75F, -0.25F}, {-0.3F, -0.2F}, {-0.25F, 0.65F}, {0.1F, 0.6F}};
 
     /** How high the pivot has to be for the turned body to just touch the ground. */
-    private static float rollContact(float degrees) {
+    static float rollContact(float degrees) {
         float a = degrees * Mth.DEG_TO_RAD;
         float height = 0.0F;
         for (float[] point : ROLL_OUTLINE) {

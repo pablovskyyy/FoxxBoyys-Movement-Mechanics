@@ -2,6 +2,22 @@
   "required": true,
   "package": "net.foxxboyy.movementmechanics.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["HumanoidModelMixin", "LivingEntityMixin"],
+  "client": [
+    "HumanoidModelMixin",
+    "LivingEntityMixin",
+    "ParticleEngineMixin",
+    "AbstractWidgetMixin",
+    "ScreenMixin",
+    "SplashRendererMixin",
+    "ItemInHandLayerMixin",
+    "LivingEntityRendererMixin",
+    "SoundEngineMixin",
+    "TaczAnimationManagerMixin",
+    "TaczKeepSprintMixin",
+    "TaczNoAimOnRopeMixin",
+    "TaczPlayerAnimatorMixin",
+    "TaczSprintFireMixin",
+    "MouseHandlerMixin"
+  ],
   "injectors": { "defaultRequire": 1 }
 }

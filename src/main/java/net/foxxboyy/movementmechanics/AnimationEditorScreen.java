@@ -2340,6 +2340,7 @@ public class AnimationEditorScreen extends Screen {
             }
             graphics.fill(getX(), getY(), getX() + width, getY() + height,
                     isHovered() ? 0xC0505050 : 0xA0202020);
+            RainbowMenus.paint(graphics, this);
             graphics.drawCenteredString(font, getMessage(), getX() + width / 2,
                     getY() + (height - 8) / 2, 0xFFFFFF);
         }

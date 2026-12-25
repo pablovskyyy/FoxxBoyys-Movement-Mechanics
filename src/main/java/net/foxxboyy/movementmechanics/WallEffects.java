@@ -112,5 +112,9 @@ public final class WallEffects {
                     player.getZ() + wall.getStepZ() * reach + wall.getStepX() * along,
                     -wall.getStepX(), 0.5, -wall.getStepZ());
         }
+        if (Rainbow.on(player) && count > 0) {
+            Rainbow.dust(level, player.getX() + wall.getStepX() * reach, player.getY() + 0.3,
+                    player.getZ() + wall.getStepZ() * reach, count);
+        }
     }
 }

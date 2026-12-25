@@ -387,7 +387,7 @@ public final class FbaniPlayback {
         return animation.looped(Math.max(0.0, ticks - clock.start[i]));
     }
 
-    private static void blend(ModelPart part, float weight, boolean turn) {
+    static void blend(ModelPart part, float weight, boolean turn) {
         part.x += (FbaniRig.POSITION.x - part.x) * weight;
         part.y += (FbaniRig.POSITION.y - part.y) * weight;
         part.z += (FbaniRig.POSITION.z - part.z) * weight;

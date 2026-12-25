@@ -10,7 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 final class MovementSettingsScreen extends Screen {
-    private enum View { MAIN, PRESETS, FEATURES, CAMERA }
+    private enum View { MAIN, PRESETS, FEATURES, CAMERA, SECRET }
 
     private static final String[] LEVELS = {"Off", "Low", "Normal", "High"};
     private static final double[] SCALE = {0.0, 0.5, 1.0, 1.75};
@@ -42,6 +42,9 @@ final class MovementSettingsScreen extends Screen {
     private MenuStunts stunts;
     private int logoWidth;
     private int logoHeight;
+    private int logoX, logoY, logoW, logoH;
+    private int clicks;
+    private long lastClick;
     private final Screen parent;
     private final View view;
     private int page;
@@ -58,6 +61,7 @@ final class MovementSettingsScreen extends Screen {
             case PRESETS -> "Choose a preset";
             case FEATURES -> "Features of the current preset";
             case CAMERA -> "Camera effects (only for you)";
+            case SECRET -> "Secret menu";
         }));
         this.parent = parent;
         this.view = view;
@@ -77,7 +81,7 @@ final class MovementSettingsScreen extends Screen {
                 int w = Math.max(120, (int) (width * 0.43));
                 for (int i = 0; i < views.length; i++) {
                     View next = views[i];
-                    addRenderableWidget(new Tile((width - w) / 2, (int) (height * (0.307 + i * 0.18)), w,
+                    addRenderableWidget(new Tile((width - w) / 2, (int) (height * (0.307 + i * 0.145)), w,
                             (int) (height * 0.133), names[i], "",
                             () -> minecraft.setScreen(new MovementSettingsScreen(this, next))));
                 }
@@ -93,6 +97,7 @@ final class MovementSettingsScreen extends Screen {
             }
             case FEATURES -> features();
             case CAMERA -> camera();
+            case SECRET -> secret();
         }
 
         if (view == View.CAMERA) {
@@ -108,11 +113,11 @@ final class MovementSettingsScreen extends Screen {
             add("Done", null, width / 2 + 54, height - 24, 100, this::onClose);
         } else if (view == View.FEATURES) {
             add("Done", null, width / 2 + 2, height - 24, 100, this::onClose);
-        } else if (view == View.PRESETS) {
+        } else if (view == View.PRESETS || view == View.SECRET) {
             add("Done", null, width / 2 - 50, height - 24, 100, this::onClose);
         } else {
             int w = Math.max(70, (int) (width * 0.22));
-            addRenderableWidget(new Tile((width - w) / 2, (int) (height * 0.89), w,
+            addRenderableWidget(new Tile((width - w) / 2, (int) (height * 0.75), w,
                     (int) (height * 0.1), "Done", "", this::onClose));
         }
     }
@@ -172,11 +177,77 @@ final class MovementSettingsScreen extends Screen {
         for (int i = 0; i < EFFECTS.size(); i++) {
             Effect effect = EFFECTS.get(i);
             int level = level(effect);
-            tile(i, EFFECTS.size(), effect.label(), level >= 0 ? LEVELS[level] : "Custom", effect.help(), () -> {
+            tile(i, EFFECTS.size() + 2, effect.label(), level >= 0 ? LEVELS[level] : "Custom", effect.help(), () -> {
                         set(effect, (level(effect) + 1) % LEVELS.length);
                         saveCamera();
                     });
         }
+        toggle(EFFECTS.size(), "Menu particles", ClientConfig.MENU_PARTICLES);
+        toggle(EFFECTS.size() + 1, "Menu sounds", ClientConfig.MENU_SOUNDS);
+    }
+
+    private void toggle(int i, String label, ClientConfig.BoolSetting setting) {
+        boolean on = setting.get();
+        tile(i, EFFECTS.size() + 2, label, on ? "ON" : "OFF", null, () -> {
+            ClientConfig.setAll(setting, !on);
+            saveCamera();
+        });
+    }
+
+    private void secret() {
+        int players = ClientConfig.MENU_PLAYERS.get();
+        tile(0, 9, "Players", Integer.toString(players), "Click to add one, up to 12", () -> {
+            ClientConfig.MENU_PLAYERS.set((ClientConfig.MENU_PLAYERS.get() + 1) % 13);
+            saveCamera();
+        });
+        secretToggle(1, "Menu particles", ClientConfig.MENU_PARTICLES);
+        secretToggle(2, "Menu sounds", ClientConfig.MENU_SOUNDS);
+        secretToggle(3, "Rainbow mode", ClientConfig.MENU_RAINBOW);
+        secretToggle(4, "Vintage mode", ClientConfig.VINTAGE);
+        secretToggle(5, "Wartime mode", ClientConfig.WARTIME);
+        secretToggle(6, "Superhero mode", ClientConfig.SUPERHERO);
+        secretToggle(7, "Upside-down mode", ClientConfig.UPSIDE_DOWN);
+        secretToggle(8, "Paper mode", ClientConfig.PAPER);
+    }
+
+    private void secretToggle(int i, String label, ClientConfig.BoolSetting setting) {
+        boolean on = setting.get();
+        tile(i, 9, label, on ? "ON" : "OFF", null, () -> {
+            ClientConfig.setAll(setting, !on);
+            // Only one mode at a time
+            var modes = java.util.List.of(ClientConfig.MENU_RAINBOW, ClientConfig.VINTAGE,
+                    ClientConfig.WARTIME, ClientConfig.SUPERHERO, ClientConfig.UPSIDE_DOWN, ClientConfig.PAPER);
+            if (!on && modes.contains(setting)) {
+                modes.stream().filter(other -> other != setting)
+                        .forEach(other -> ClientConfig.setAll(other, false));
+            }
+            saveCamera();
+        });
+    }
+
+    @Override
+    public boolean mouseClicked(double x, double y, int button) {
+        if (super.mouseClicked(x, y, button)) {
+            return true;
+        }
+        if (view != View.MAIN || button != 0 || x < logoX || x >= logoX + logoW || y < logoY || y >= logoY + logoH) {
+            return false;
+        }
+        long now = net.minecraft.Util.getMillis();
+        clicks = now - lastClick < 600 ? clicks + 1 : 1;
+        lastClick = now;
+        if (ClientConfig.MENU_SOUNDS.get()) {
+            minecraft.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                    net.minecraft.sounds.SoundEvents.ANVIL_LAND, 1.0F + clicks * 0.1F, 0.3F));
+        }
+        if (stunts != null) {
+            stunts.burst((float) x, (float) y);
+        }
+        if (clicks >= 7) {
+            clicks = 0;
+            minecraft.setScreen(new MovementSettingsScreen(this, View.SECRET));
+        }
+        return true;
     }
 
     private static int level(Effect effect) {
@@ -260,9 +331,11 @@ final class MovementSettingsScreen extends Screen {
         }
         FbaniScreens.darken(graphics, width, height);
         if (view == View.MAIN) {
-            if (stunts == null) {
-                stunts = new MenuStunts();
+            int count = ClientConfig.MENU_PLAYERS.get();
+            if (stunts == null || stunts.count() != count) {
+                stunts = new MenuStunts(count);
             }
+            drawLogo(graphics);
             stunts.draw(graphics, width, height);
         }
     }
@@ -270,7 +343,7 @@ final class MovementSettingsScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
-        if (view != View.MAIN || !drawLogo(graphics)) {
+        if (view != View.MAIN || logoWidth == 0) {
             graphics.drawCenteredString(font, title, width / 2, 8, 0xFFFFFF);
         }
         if (view == View.FEATURES || view == View.PRESETS) {
@@ -298,7 +371,15 @@ final class MovementSettingsScreen extends Screen {
         int w = (int) (logoWidth * scale);
         int h = (int) (logoHeight * scale);
         com.mojang.blaze3d.systems.RenderSystem.enableBlend();
-        graphics.blit(LOGO, (width - w) / 2, (int) (height * 0.02), 0, 0, w, h, w, h);
+        logoX = (width - w) / 2;
+        logoY = (int) (height * 0.02);
+        logoW = w;
+        logoH = h;
+        // Shakes for a moment after a click, dying down
+        long since = net.minecraft.Util.getMillis() - lastClick;
+        float shake = since < 300 ? (1.0F - since / 300.0F) * 5.0F : 0.0F;
+        graphics.blit(LOGO, logoX + Math.round((float) Math.sin(since * 0.09) * shake),
+                logoY + Math.round((float) Math.cos(since * 0.13) * shake * 0.5F), 0, 0, w, h, w, h);
         com.mojang.blaze3d.systems.RenderSystem.disableBlend();
         return true;
     }
@@ -328,18 +409,30 @@ final class MovementSettingsScreen extends Screen {
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             graphics.fill(getX(), getY(), getX() + width, getY() + height,
-                    active && isHovered() ? 0xFF303030 : 0xFF000000);
-            if (value.isEmpty()) {
-                line(graphics, getMessage(), getY() + (height - 8) / 2, active ? 0xFFFFFF : 0x777777);
-            } else {
-                line(graphics, getMessage(), getY() + 8, 0xFFFFFF);
-                line(graphics, Component.literal(value), getY() + 23, 0xAAAAAA);
+                    active && isHovered() ? 0x90505050 : 0x80000000);
+            RainbowMenus.paint(graphics, this);
+            var font = net.minecraft.client.Minecraft.getInstance().font;
+            // Long names wrap onto a second line so the text can stay large
+            float scale = 1.3F;
+            var lines = font.split(getMessage(), (int) ((width - 4) / scale));
+            int count = lines.size() + (value.isEmpty() ? 0 : 1);
+            if (count * 10 * scale > height) {
+                scale = (float) height / (count * 10);
+                lines = font.split(getMessage(), (int) ((width - 4) / scale));
+                count = lines.size() + (value.isEmpty() ? 0 : 1);
             }
-        }
-
-        private void line(GuiGraphics graphics, Component text, int y, int color) {
-            renderScrollingString(graphics, net.minecraft.client.Minecraft.getInstance().font, text, getX() + 3, y,
-                    getX() + width - 3, y + 10, color);
+            graphics.pose().pushPose();
+            graphics.pose().translate(getX() + width / 2.0F, getY() + (height - (count * 10 - 2) * scale) / 2, 0);
+            graphics.pose().scale(scale, scale, 1);
+            int y = 0;
+            for (var text : lines) {
+                graphics.drawCenteredString(font, text, 0, y, active || !value.isEmpty() ? 0xFFFFFF : 0x777777);
+                y += 10;
+            }
+            if (!value.isEmpty()) {
+                graphics.drawCenteredString(font, value, 0, y, 0xAAAAAA);
+            }
+            graphics.pose().popPose();
         }
     }
 }
