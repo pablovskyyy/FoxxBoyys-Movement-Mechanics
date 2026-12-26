@@ -284,13 +284,24 @@ public class SlideClient {
             pickFallBlocked = true;
         }
 
-        if (airOk && !sliding && !player.isInWater() && !player.getAbilities().flying && !player.isPassenger()
+        // Nearly at the top of a pickaxe climb: vault onto the block
+        if (wasPickClimbing && airOk && !player.isShiftKeyDown() && mc.options.keyUp.isDown()
+                && ModeMovement.vaultFromClimb(player, wallDirPick)) {
+            momentumActive = false;
+            fallTicks = 0;
+            player.fallDistance = 0;
+            impactVy = 0;
+            return;
+        }
+
+        if (airOk && !sliding && !ModeMovement.isVaulting() && !player.isInWater() && !player.getAbilities().flying && !player.isPassenger()
                 && !player.isFallFlying() && ClimbPacket.canClimb(player)
                 && !pickFallBlocked
                 && pickClimbTicks < Config.PICK_CLIMB_MAX_SECONDS.get() * 20
                 && (mc.options.keyUp.isDown() || (wasPickClimbing && (player.isShiftKeyDown()
                 || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown())))
-                && pickWall(player)) {
+                && pickWall(player)
+                && (wasPickClimbing || tallEnoughToClimb(player, wallDirPick))) {
             if (wallRunning) {
                 endWallRun(false);
             }
@@ -1082,6 +1093,26 @@ public class SlideClient {
     }
 
     /** Share of the pickaxe climbing time left: 1 when untouched, 0 when used up. */
+    /** Whether the wall being faced is at least 2 blocks tall, counted from its foot. */
+    private static boolean tallEnoughToClimb(LocalPlayer player, Vec3 wall) {
+        final double step = 0.125;
+        int solid = 0;
+        for (double y = step / 2; y < 2.0 && solidAt(player, wall, 0.45, y); y += step) {
+            solid++;
+        }
+        // Down the wall too, as far as there is open air on the player's side, for a mid-jump start
+        for (double y = -step / 2; y > -2.0 && !solidAt(player, wall, 0.0, y)
+                && solidAt(player, wall, 0.45, y); y -= step) {
+            solid++;
+        }
+        return solid * step >= 2.0;
+    }
+
+    private static boolean solidAt(LocalPlayer player, Vec3 wall, double ahead, double up) {
+        Vec3 probe = player.position().add(wall.x * ahead, up, wall.z * ahead);
+        return !SableCompat.noCollision(player, net.minecraft.world.phys.AABB.ofSize(probe, 0.1, 0.05, 0.1));
+    }
+
     static float pickClimbLeft() {
         int max = Config.PICK_CLIMB_MAX_SECONDS.get() * 20;
         return Math.max(0.0F, 1.0F - (float) pickClimbTicks / max);

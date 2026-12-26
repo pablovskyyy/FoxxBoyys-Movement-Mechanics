@@ -284,7 +284,7 @@ public final class MovementPackets {
         }
     }
 
-    public record VaultPacket(int entityId, boolean active, double x, double y, double z, float yaw)
+    public record VaultPacket(int entityId, int state, double x, double y, double z, float yaw)
             implements CustomPacketPayload {
         private static final int TIMEOUT = 60;
 
@@ -293,14 +293,19 @@ public final class MovementPackets {
 
         public static final StreamCodec<ByteBuf, VaultPacket> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_INT, VaultPacket::entityId,
-                ByteBufCodecs.BOOL, VaultPacket::active,
+                ByteBufCodecs.VAR_INT, VaultPacket::state,
                 ByteBufCodecs.DOUBLE, VaultPacket::x,
                 ByteBufCodecs.DOUBLE, VaultPacket::y,
                 ByteBufCodecs.DOUBLE, VaultPacket::z,
                 ByteBufCodecs.FLOAT, VaultPacket::yaw,
                 VaultPacket::new);
 
-        public record Vault(Vec3 edge, float yaw, long since) {}
+        public record Vault(Vec3 edge, float yaw, long since, boolean climb) {}
+
+        /** States: over, an ordinary vault, and one that ends a pickaxe climb standing. */
+        static final int OVER = 0;
+        static final int VAULT = 1;
+        static final int CLIMB = 2;
 
         private static final Map<Player, Vault> CLIENT = new WeakHashMap<>();
 
@@ -319,9 +324,9 @@ public final class MovementPackets {
         }
 
         static void setClient(Player player, VaultPacket packet) {
-            if (packet.active) {
+            if (packet.state != OVER) {
                 CLIENT.put(player, new Vault(new Vec3(packet.x, packet.y, packet.z), packet.yaw,
-                        player.level().getGameTime()));
+                        player.level().getGameTime(), packet.state == CLIMB));
             } else {
                 CLIENT.remove(player);
             }
@@ -339,7 +344,7 @@ public final class MovementPackets {
             context.enqueueWork(() -> {
                 if (context.player() instanceof ServerPlayer player) {
                     PacketDistributor.sendToPlayersTrackingEntity(player, new VaultPacket(player.getId(),
-                            packet.active, packet.x, packet.y, packet.z, packet.yaw));
+                            packet.state, packet.x, packet.y, packet.z, packet.yaw));
                 }
             });
         }

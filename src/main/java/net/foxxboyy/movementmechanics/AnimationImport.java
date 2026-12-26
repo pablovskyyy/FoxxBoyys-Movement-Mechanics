@@ -109,7 +109,9 @@ final class AnimationImport {
             stem = stem.substring(0, stem.length() - ".animation".length());
         }
         if (fileName.toLowerCase(Locale.ROOT).endsWith(BINARY_EXTENSION)) {
-            return List.of(new Imported(stem, bake(binary(Files.readAllBytes(file)))));
+            FbaniAnimation baked = bake(binary(Files.readAllBytes(file)));
+            baked.canMove = emotecraftAllowsMoving();
+            return List.of(new Imported(stem, baked));
         }
         return parse(Files.readString(file, StandardCharsets.UTF_8), stem);
     }
@@ -123,7 +125,12 @@ final class AnimationImport {
             List<Imported> found = new ArrayList<>();
             RuntimeException unreadable = null;
             if (root.has("emote")) {
-                found.add(new Imported(stem, bake(emotecraft(root))));
+                FbaniAnimation baked = bake(emotecraft(root));
+                // Not part of Emotecraft's own format, but read if a file has it
+                JsonObject emote = root.getAsJsonObject("emote");
+                baked.canMove = emotecraftAllowsMoving()
+                        || emote.has("canMove") && emote.get("canMove").getAsBoolean();
+                found.add(new Imported(stem, baked));
             } else if (root.has("animations")) {
                 JsonObject animations = root.getAsJsonObject("animations");
                 for (Map.Entry<String, JsonElement> entry : animations.entrySet()) {
@@ -154,6 +161,24 @@ final class AnimationImport {
     }
 
     // ---------------------------------------------------------------- Emotecraft
+
+    /**
+     * Emotecraft's "emote stop speed" setting: raised above its default, walking no longer stops an emote.
+     * It is one setting for every emote, not something stored in the emote file.
+     */
+    private static boolean emotecraftAllowsMoving() {
+        Path config = net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("emotecraft.json");
+        if (!Files.exists(config)) {
+            return false;
+        }
+        try {
+            JsonObject root = JsonParser.parseString(Files.readString(config, StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonElement value = root.has("stopthreshold") ? root.get("stopthreshold") : root.get("stopThreshold");
+            return value != null && value.getAsFloat() > 0.05F;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
 
     private static Source emotecraft(JsonObject root) {
         int version = root.has("version") ? root.get("version").getAsInt() : 1;

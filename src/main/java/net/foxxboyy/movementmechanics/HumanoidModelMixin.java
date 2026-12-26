@@ -202,7 +202,8 @@ public class HumanoidModelMixin {
             float fours = prone * SlideAnimation.foursBlend(player);
             if (fours > 0.0F) {
                 // A fresh look: playing the head changes the one passed in
-                play(BuiltInAnimations.CRAWL_FOURS, limbSwing * 0.18F, fours, false, look(headYaw, headPitch));
+                play(BuiltInAnimations.CRAWL_FOURS,
+                        net.foxxboyy.movementmechanics.FbaniPlayback.crawlSwing(player, limbSwing) * 0.18F, fours, false, look(headYaw, headPitch));
             }
             return;
         }
@@ -425,17 +426,22 @@ public class HumanoidModelMixin {
         float edgeY = 24.016F - (float) rel.y * 17.067F;
         float edgeZ = -ahead * 17.067F;
 
+        float over = Mth.clamp((0.15F - ahead) / 0.4F, 0.0F, 1.0F);
+        over = over * over * (3.0F - 2.0F * over);
+        // Off a pickaxe climb the pose straightens up into standing instead of going into a slide
+        if (vault.climb()) {
+            weight *= 1.0F - over;
+        }
+
         float low = Mth.clamp((edgeY - 8.0F) / 16.0F, 0.0F, 1.0F);
         float hips = Mth.lerp(weight, 12.0F, 12.0F + 3.0F * low);
         crouchAt(hips, (0.4F + 0.9F * low) * weight);
         tuckLeg(rightLeg, hips, 0.0F, Mth.lerp(weight, rightLeg.xRot, -1.4F));
         tuckLeg(leftLeg, hips, 0.0F, Mth.lerp(weight, leftLeg.xRot, -0.8F));
 
-        float over = Mth.clamp((0.15F - ahead) / 0.4F, 0.0F, 1.0F);
-        over = over * over * (3.0F - 2.0F * over);
         boolean ownSlide = SlideAnimation.isSliding(player) && net.foxxboyy.movementmechanics.FbaniPlayback
                 .hasChosen(player, net.foxxboyy.movementmechanics.FbaniAction.SLIDE);
-        if (over > 0.001F && !ownSlide) {
+        if (over > 0.001F && !ownSlide && !vault.climb()) {
             Quaternionf look = look(headYaw, headPitch);
             play(BuiltInAnimations.SLIDE, age / 20.0F, over, false, look);
         }

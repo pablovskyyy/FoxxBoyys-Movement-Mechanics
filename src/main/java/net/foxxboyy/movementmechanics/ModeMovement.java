@@ -81,10 +81,12 @@ public class ModeMovement {
             double gone = player.position().subtract(vaultStart).dot(vaultDirection);
             if (pushTicks == 0 || gone >= faceDistance + 0.6 || player.horizontalCollision) {
                 pushTicks = 0;
-                slideWindow = 30;
+                slideWindow = climbVault ? 0 : 30;
                 releaseTicks = 6;
             }
-            player.setDeltaMovement(vaultDirection.x * VAULT_PUSH, 0, vaultDirection.z * VAULT_PUSH);
+            // A climb ends standing still on the block, with no speed left to slide on
+            double push = climbVault && pushTicks == 0 ? 0.0 : VAULT_PUSH;
+            player.setDeltaMovement(vaultDirection.x * push, 0, vaultDirection.z * push);
             return true;
         }
 
@@ -139,20 +141,67 @@ public class ModeMovement {
                 break;
             }
         }
+        swallowJump = true;
+        startVault(player, forward, top, false);
+        return true;
+    }
+
+    private static boolean climbVault = false;
+
+    private static void startVault(LocalPlayer player, Vec3 forward, double top, boolean climb) {
+        climbVault = climb;
         vaultStart = player.position();
         vaultDirection = forward;
         riseTarget = top + 0.05;
         riseTicks = 20;
         slideWindow = 0;
         releaseTicks = 0;
-        swallowJump = true;
         sendVault(player, true, new Vec3(player.getX() + forward.x * faceDistance, top,
                 player.getZ() + forward.z * faceDistance));
+    }
+
+    /** How far above the feet a ledge can be for a pickaxe climb to turn into a vault. */
+    private static final double CLIMB_VAULT_REACH = 1.5;
+
+    /** Near the top of a pickaxe climb, vaults onto the block. Works in every movement mode. */
+    static boolean vaultFromClimb(LocalPlayer player, Vec3 wall) {
+        Vec3 forward = new Vec3(wall.x, 0, wall.z).normalize();
+        AABB box = player.getBoundingBox();
+        AABB ahead = box.move(forward.x * 0.4, 0, forward.z * 0.4);
+        boolean found = false;
+        double clear = 0.0;
+        // From a little below the feet, for a ledge that is already slightly passed
+        for (double up = -0.5; up <= CLIMB_VAULT_REACH; up += 0.0625) {
+            if (!SableCompat.noCollision(player, ahead.move(0, up, 0))) {
+                found = true;
+            } else if (found) {
+                clear = up;
+                break;
+            } else {
+                return false;
+            }
+            clear = Double.NaN;
+        }
+        if (Double.isNaN(clear) || !SableCompat.noCollision(player, box.move(0, Math.max(0.0, clear) + 0.05, 0))) {
+            return false;
+        }
+        double top = player.getY() + clear;
+        faceDistance = 0.35;
+        for (double d = 0.2; d <= 0.8; d += 0.025) {
+            Vec3 probe = new Vec3(player.getX() + forward.x * d, top - 0.07, player.getZ() + forward.z * d);
+            if (!SableCompat.noCollision(player, AABB.ofSize(probe, 0.02, 0.02, 0.02))) {
+                faceDistance = d;
+                break;
+            }
+        }
+        startVault(player, forward, top, true);
         return true;
     }
 
     private static void sendVault(LocalPlayer player, boolean active, Vec3 edge) {
-        MovementPackets.VaultPacket packet = new MovementPackets.VaultPacket(player.getId(), active, edge.x, edge.y, edge.z, player.getYRot());
+        int state = !active ? MovementPackets.VaultPacket.OVER
+                : climbVault ? MovementPackets.VaultPacket.CLIMB : MovementPackets.VaultPacket.VAULT;
+        MovementPackets.VaultPacket packet = new MovementPackets.VaultPacket(player.getId(), state, edge.x, edge.y, edge.z, player.getYRot());
         MovementPackets.VaultPacket.setClient(player, packet);
         PacketDistributor.sendToServer(packet);
     }
@@ -186,7 +235,7 @@ public class ModeMovement {
     }
 
     static boolean mantle(LocalPlayer player, Minecraft mc, boolean jumpDown) {
-        if (Config.mode().vaults()) {
+        if (Config.mode().vaults() || isVaulting()) {
             return vault(player, mc, jumpDown);
         }
         if (mantleTicks > 0) {

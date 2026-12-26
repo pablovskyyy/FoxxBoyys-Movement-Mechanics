@@ -77,6 +77,8 @@ final class FbaniScreens {
         private AnimationPreview preview;
         private String error = "";
         private int page;
+        private net.minecraft.client.gui.components.EditBox search;
+        private String query = "";
 
         Picker(Screen parent, String title, boolean offerDefault, Consumer<Path> picked,
                BiConsumer<Path, AnimationImport.Imported> importPicked) {
@@ -161,6 +163,7 @@ final class FbaniScreens {
                     convert(found.get(0));
                 } else {
                     inside = found;
+                    search.setValue("");
                     error = "";
                     page = 0;
                     rebuildWidgets();
@@ -194,23 +197,52 @@ final class FbaniScreens {
             return previews.get(file);
         }
 
+        private boolean matches(String name) {
+            return FbaniChoices.withoutExtension(name).toLowerCase(Locale.ROOT)
+                    .contains(query.strip().toLowerCase(Locale.ROOT));
+        }
+
         @Override
         protected void init() {
             if (preview == null) {
                 preview = new AnimationPreview();
             }
-            int extra = offerDefault && inside == null ? 1 : 0;
-            int count = (inside == null ? files.size() : inside.size()) + extra;
+            if (search == null) {
+                search = new net.minecraft.client.gui.components.EditBox(font, 0, 0, 160, 16,
+                        Component.literal("Search"));
+                search.setHint(Component.literal("Search..."));
+                search.setResponder(text -> {
+                    if (!text.equals(query)) {
+                        query = text;
+                        page = 0;
+                        rebuildWidgets();
+                    }
+                });
+            }
+            search.setPosition(width / 2 - 80, 18);
+            addRenderableWidget(search);
+            setFocused(search);
+            // Indices into what is listed, with -1 for "Default"
+            List<Integer> shownTiles = new java.util.ArrayList<>();
+            if (offerDefault && inside == null && matches("Default")) {
+                shownTiles.add(-1);
+            }
+            for (int i = 0; i < (inside == null ? files.size() : inside.size()); i++) {
+                if (matches(inside == null ? files.get(i).getFileName().toString() : inside.get(i).name())) {
+                    shownTiles.add(i);
+                }
+            }
+            int count = shownTiles.size();
             int columns = Math.max(1, Math.min(6, (width - 16) / 74));
-            int rows = Math.max(1, (height - 66) / 78);
+            int rows = Math.max(1, (height - 82) / 78);
             int size = columns * rows;
             int pages = Math.max(1, (count + size - 1) / size);
             page = Math.min(page, pages - 1);
             int left = (width - columns * 74 + 4) / 2;
             for (int i = 0; i < size && page * size + i < count; i++) {
-                int index = page * size + i - extra;
+                int index = shownTiles.get(page * size + i);
                 int x = left + i % columns * 74;
-                int y = 22 + i / columns * 78;
+                int y = 38 + i / columns * 78;
                 if (inside != null) {
                     AnimationImport.Imported one = inside.get(index);
                     addRenderableWidget(new Tile(x, y, FbaniChoices.withoutExtension(one.name()),
@@ -241,6 +273,7 @@ final class FbaniScreens {
                     onClose();
                 } else {
                     inside = null;
+                    search.setValue("");
                     page = 0;
                     rebuildWidgets();
                 }
@@ -258,10 +291,10 @@ final class FbaniScreens {
         @Override
         public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             super.render(graphics, mouseX, mouseY, partialTick);
-            graphics.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF);
+            graphics.drawCenteredString(font, title, width / 2, 6, 0xFFFFFF);
             graphics.drawCenteredString(font, error, width / 2, height - 40, 0xFF5555);
             if (files.isEmpty() && !offerDefault) {
-                graphics.drawCenteredString(font, "Nothing saved yet", width / 2, 40, 0xAAAAAA);
+                graphics.drawCenteredString(font, "Nothing saved yet", width / 2, 44, 0xAAAAAA);
             }
         }
 

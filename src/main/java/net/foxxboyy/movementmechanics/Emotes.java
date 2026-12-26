@@ -9,6 +9,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.io.IOException;
@@ -107,9 +108,14 @@ public final class Emotes {
 
     /** With moving true, walking, sprinting and jumping are allowed. */
     static boolean canEmote(Player player, boolean moving) {
+        // Slime keeps a standing player hopping very slightly, which still counts as standing
+        boolean onSlime = Math.abs(player.getY() - player.yo) < 0.1
+                && player.level().getBlockState(net.minecraft.core.BlockPos.containing(
+                        player.getX(), player.getY() - 0.2, player.getZ()))
+                .is(net.minecraft.world.level.block.Blocks.SLIME_BLOCK);
         boolean standing = player.isAlive() && player.getPose() == Pose.STANDING
                 && !player.isPassenger() && !player.isInWater() && !player.getAbilities().flying
-                && (moving || player.onGround() && !player.isSprinting()
+                && (moving || (player.onGround() || onSlime) && !player.isSprinting()
                 && Math.abs(player.getX() - player.xo) < 0.01 && Math.abs(player.getZ() - player.zo) < 0.01);
         if (!standing || player.isUsingItem() || player.swinging || GunCompat.holdingGun(player)) {
             return false;
@@ -123,7 +129,7 @@ public final class Emotes {
         busy = Math.max(busy, Math.max(SlideAnimation.wallBlend(player), SlideAnimation.swingBlend(player)));
         busy = Math.max(busy, Math.max(SlideAnimation.diveBlend(player), SlideAnimation.rollTuck(player)));
         busy = Math.max(busy, SlideAnimation.flipTuck(player));
-        if (!moving) {
+        if (!moving && !onSlime) {
             busy = Math.max(busy, Math.max(SlideAnimation.jumpBlend(player), SlideAnimation.fallBlend(player)));
             busy = Math.max(busy, SlideAnimation.landBlend(player));
         }
@@ -153,6 +159,23 @@ public final class Emotes {
         PacketDistributor.sendToServer(new EmotePacket(player.getUUID(), ""));
     }
 
+    /** Blocks per tick while moving with a walkable emote. */
+    private static final double EMOTE_SPEED = 0.08;
+
+    private static boolean walkingEmote(Player player) {
+        EmotePacket.Playing playing = player == null ? null : EmotePacket.playing(player.getUUID());
+        return playing != null && playing.animation.canMove;
+    }
+
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void onInput(MovementInputUpdateEvent event) {
+        if (walkingEmote(event.getEntity())) {
+            event.getInput().forwardImpulse *= 0.3F;
+            event.getInput().leftImpulse *= 0.3F;
+            event.getEntity().setSprinting(false);
+        }
+    }
+
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
@@ -162,6 +185,14 @@ public final class Emotes {
         EmotePacket.Playing playing = EmotePacket.playing(mc.player.getUUID());
         if (playing != null && !canEmote(mc.player, playing.animation.canMove)) {
             stop(mc.player);
+        }
+        // The movement modes have their own physics, so the speed is capped as well
+        if (walkingEmote(mc.player)) {
+            net.minecraft.world.phys.Vec3 d = mc.player.getDeltaMovement();
+            double speed = d.horizontalDistance();
+            if (speed > EMOTE_SPEED) {
+                mc.player.setDeltaMovement(d.x * EMOTE_SPEED / speed, d.y, d.z * EMOTE_SPEED / speed);
+            }
         }
         while (Keys.EMOTE.consumeClick()) {
             if (mc.screen != null) {

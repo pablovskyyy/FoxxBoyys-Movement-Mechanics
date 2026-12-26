@@ -119,7 +119,7 @@ final class MenuStunts {
     }
 
     void draw(GuiGraphics graphics, int width, int height) {
-        float scale = height * 0.13F / 2;
+        float scale = height * 0.19F / 2;
         float block = scale * MenuPlayer.UNITS;
         float floor = height - 2;
         float buttonWidth = Math.max(120, (int) (width * 0.43));

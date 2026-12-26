@@ -798,42 +798,31 @@ public final class BuiltInAnimations {
                         {1.3333F, 19.37F, 0F, 0F, -0.03F, -0.2F, -1.08F}});
     }
 
-    /** Hands and knees, for gaps too low to crouch in. Opposite hand and leg move together. */
+    /**
+     * The crawl with the torso raised, the arms reaching further forward and the legs further back.
+     * The limbs stay flat, and lift as a whole on each stroke.
+     */
     private static Clip crawlFours() {
-        return new Clip(1, true,
-                new float[][]{
-                        {0, 0, 0, 0, 0, 16, -6},
-                        {1, 0, 0, 0, 0, 16, -6}},
-                new float[][]{
-                        {0, 90, 3, 0, 0, 16, -6},
-                        {0.25F, 90, 0, 0, 0, 16, -6},
-                        {0.5F, 90, -3, 0, 0, 16, -6},
-                        {0.75F, 90, 0, 0, 0, 16, -6},
-                        {1, 90, 3, 0, 0, 16, -6}},
-                new float[][]{
-                        {0, -48, 0, 0, 0, 15.3F, -4},
-                        {0.25F, -34, 0, 0, 0, 13.7F, -4},
-                        {0.5F, -20, 0, 0, 0, 12.6F, -4},
-                        {0.75F, -36, 0, 0, 0, 12, -4},
-                        {1, -48, 0, 0, 0, 15.3F, -4}},
-                new float[][]{
-                        {0, -20, 0, 0, 0, 12.6F, -4},
-                        {0.25F, -36, 0, 0, 0, 12, -4},
-                        {0.5F, -48, 0, 0, 0, 15.3F, -4},
-                        {0.75F, -34, 0, 0, 0, 13.7F, -4},
-                        {1, -20, 0, 0, 0, 12.6F, -4}},
-                new float[][]{
-                        {0, 62, 0, 0, 0, 6.4F, 6},
-                        {0.25F, 52, 0, 0, 0, 3.2F, 6},
-                        {0.5F, 42, 0, 0, 0, 3.1F, 6},
-                        {0.75F, 52, 0, 0, 0, 4.6F, 6},
-                        {1, 62, 0, 0, 0, 6.4F, 6}},
-                new float[][]{
-                        {0, 42, 0, 0, 0, 3.1F, 6},
-                        {0.25F, 52, 0, 0, 0, 4.6F, 6},
-                        {0.5F, 62, 0, 0, 0, 6.4F, 6},
-                        {0.75F, 52, 0, 0, 0, 3.2F, 6},
-                        {1, 42, 0, 0, 0, 3.1F, 6}});
+        Clip clip = crawl();
+        // In order: head, body, right arm, left arm, right leg, left leg
+        for (int part = 0; part < clip.parts.length; part++) {
+            for (float[] key : clip.parts[part]) {
+                if (part == 0) {
+                    key[5] -= 5.0F;
+                    key[6] -= 2.0F;
+                } else if (part == 1) {
+                    key[5] -= 3.0F;
+                } else {
+                    float flat = part < 4 ? -90.0F : 90.0F;
+                    // How far the crawl tips the limb upwards, turned into height instead
+                    float lift = Math.max(0.0F, part < 4 ? flat - key[1] : key[1] - flat);
+                    key[1] = flat;
+                    key[5] -= lift * 0.4F;
+                    key[6] += part < 4 ? -1.5F : 0.0F;
+                }
+            }
+        }
+        return clip;
     }
 
     private static Clip crawl() {

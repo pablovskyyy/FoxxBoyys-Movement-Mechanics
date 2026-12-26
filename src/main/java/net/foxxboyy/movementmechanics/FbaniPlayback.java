@@ -93,51 +93,38 @@ public final class FbaniPlayback {
         return ground[running ? 2 : 1];
     }
 
-    /** Eased state of the short wall pose. side runs from 1 (turned right) to -1 (left), enter from 0 to 1. */
+    /** How far into the short wall pose a player is, eased from 0 to 1. */
     private static final class LowCover {
         float age;
         float enter;
-        float side = 1.0F;
-        float target = 1.0F;
-        float headYaw;
-
-        /** The look, held within what the neck can turn from the way the body faces. */
-        float neckYaw() {
-            float body = 90.0F * side;
-            return body + Math.max(-70.0F, Math.min(70.0F, headYaw - body));
-        }
     }
 
     private static final Map<Player, LowCover> LOW_COVER = new WeakHashMap<>();
-    private static final float[] MIRRORED = new float[FbaniAnimation.POSE_SIZE];
 
-    private static LowCover lowCover(Player player, float rawYaw, float age) {
+    private static LowCover lowCover(Player player, float age) {
         LowCover state = LOW_COVER.computeIfAbsent(player, p -> new LowCover());
-        float yaw = net.minecraft.util.Mth.wrapDegrees(rawYaw);
         float passed = age - state.age;
         boolean fresh = passed > 3.0F || passed < 0.0F;
         state.age = age;
-        // Looking back over a shoulder turns the pose to that side
-        if (yaw < -20.0F) {
-            state.target = -1.0F;
-        } else if (yaw > 20.0F) {
-            state.target = 1.0F;
-        }
-        // Straight behind, the head stays on the side it is on
-        if (!fresh && Math.abs(yaw) > 150.0F) {
-            yaw = Math.copySign(yaw, state.headYaw);
-        }
-        float headTarget = yaw;
-        float ease = fresh ? 0.0F : 1.0F - (float) Math.exp(-passed * 0.4F);
         if (fresh) {
             state.enter = 0.0F;
-            state.side = state.target;
-            state.headYaw = headTarget;
+        } else {
+            state.enter += (1.0F - state.enter) * (1.0F - (float) Math.exp(-passed * 0.4F));
         }
-        state.enter += (1.0F - state.enter) * ease;
-        state.side += (state.target - state.side) * ease;
-        state.headYaw += (headTarget - state.headYaw) * ease;
         return state;
+    }
+
+    private static final Map<Player, float[]> CRAWLED = new WeakHashMap<>();
+
+    /** The limb swing, counting down while moving backwards so the crawl plays in reverse. */
+    public static float crawlSwing(Player player, float limbSwing) {
+        float[] crawled = CRAWLED.computeIfAbsent(player, p -> new float[]{limbSwing, limbSwing});
+        float step = limbSwing - crawled[0];
+        crawled[0] = limbSwing;
+        double yaw = player.yBodyRot * DEG;
+        double forward = (player.getZ() - player.zo) * Math.cos(yaw) - (player.getX() - player.xo) * Math.sin(yaw);
+        crawled[1] += forward < -0.005 ? -step : step;
+        return crawled[1];
     }
 
     private static final Map<Player, double[]> SNEAKED = new WeakHashMap<>();
@@ -182,7 +169,7 @@ public final class FbaniPlayback {
 
         boolean flopping = SlideAnimation.isFlopping(player);
         LowCover low = cover != null && !cover.peeking() && cover.kind() == MovementPackets.CoverPacket.LOW
-                ? lowCover(player, headYaw, age) : null;
+                ? lowCover(player, age) : null;
 
         float coverYaw = parts[0].yRot;
         boolean hooked = GrappleClient.ropeEnd(player, 1.0F) != null;
@@ -239,14 +226,12 @@ public final class FbaniPlayback {
                 }
             }
             boolean lowCover = action == FbaniAction.COVER_LOW_IDLE || action == FbaniAction.COVER_LOW_WALK;
-            // Turning round blends through facing forward instead of jumping to the other side
+            // Behind a short wall the whole body turns with the look, centred on the player
+            float turn = net.minecraft.util.Mth.wrapDegrees(headYaw);
             if (lowCover && low != null) {
-                float left = (1.0F - low.side) * 0.5F;
-                System.arraycopy(POSE, 0, MIRRORED, 0, POSE.length);
-                FbaniAnimation.mirror(MIRRORED);
-                for (int n = 0; n < POSE.length; n++) {
-                    POSE[n] += (MIRRORED[n] - POSE[n]) * left;
-                }
+                POSE[FbaniAnimation.CHANNELS + 1] = turn;
+                POSE[FbaniAnimation.CHANNELS + 2] = 0.0F;
+                POSE[FbaniAnimation.CHANNELS + 3] = 0.0F;
             }
             for (int p = 0; p < parts.length; p++) {
                 if ((moved & 1 << p) == 0) {
@@ -269,7 +254,7 @@ public final class FbaniPlayback {
                 FbaniRig.place(parts[p], p, POSE, lookX, lookY);
                 // Behind a short wall the head goes exactly where the player looks, whatever the pose does
                 if (lowCover && p == 0) {
-                    FbaniRig.ANGLES.set(lookX, low == null ? lookY : low.neckYaw() * DEG, 0.0F);
+                    FbaniRig.ANGLES.set(lookX, low == null ? lookY : turn * DEG, 0.0F);
                 }
                 float[] m = movement(player, age);
                 FbaniRig.sway(p, POSE, animation.sway, m[1], m[2]);
@@ -427,7 +412,10 @@ public final class FbaniPlayback {
             return animation.cycled(climbed);
         }
 
-        if (action == FbaniAction.CRAWL || action == FbaniAction.GAP_CRAWL) {
+        if (action == FbaniAction.GAP_CRAWL) {
+            return animation.cycled(crawlSwing(player, limbSwing) * 3.6F * speed);
+        }
+        if (action == FbaniAction.CRAWL) {
             return looping(action, animation, player, limbSwing * 3.6F * speed, age);
         }
         // Crouching covers little ground, so the steps are sped up to match
