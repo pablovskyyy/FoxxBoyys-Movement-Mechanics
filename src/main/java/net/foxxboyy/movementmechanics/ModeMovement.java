@@ -17,8 +17,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
 @EventBusSubscriber(modid = "foxxboyysmovementmechanics", value = Dist.CLIENT)
 public class ModeMovement {
     private static boolean prone = false;
-    private static boolean parachute = false;
-    private static int parachuteTicks = 0;
     private static int mantleTicks = 0;
     private static double mantleTarget = 0;
     private static Vec3 mantleDirection = Vec3.ZERO;
@@ -225,7 +223,6 @@ public class ModeMovement {
 
     static void reset() {
         prone = false;
-        parachute = false;
         mantleTicks = 0;
         riseTicks = 0;
         pushTicks = 0;
@@ -276,27 +273,6 @@ public class ModeMovement {
             }
         }
         return false;
-    }
-
-    static void parachute(LocalPlayer player, boolean jumpPressed, boolean airOk) {
-        if (!Config.PARACHUTE_ENABLED.get() || player.onGround() || !airOk) {
-            parachute = false;
-            return;
-        }
-        if (jumpPressed && player.fallDistance >= Config.PARACHUTE_MIN_FALL.get()) {
-            parachute = true;
-            parachuteTicks = 0;
-        }
-        if (!parachute) {
-            return;
-        }
-        Vec3 d = player.getDeltaMovement();
-        player.setDeltaMovement(d.x, Math.max(d.y, -Config.PARACHUTE_FALL_SPEED.get()), d.z);
-        player.fallDistance = 0;
-
-        if (parachuteTicks++ % 5 == 0) {
-            sendFallReset();
-        }
     }
 
     @SubscribeEvent

@@ -376,7 +376,6 @@ public class SlideClient {
             fallTicks = 0;
         }
 
-        ModeMovement.parachute(player, jumpPressed, airOk);
 
         impactVy = player.getDeltaMovement().y;
 
@@ -1119,7 +1118,15 @@ public class SlideClient {
     }
 
     public static boolean isPickClimbing(net.minecraft.world.entity.player.Player player) {
-        return pickClimbing && player == Minecraft.getInstance().player;
+        if (player != Minecraft.getInstance().player) {
+            return PickClimbPacket.CLIENT.containsKey(player.getId());
+        }
+        return pickClimbing;
+    }
+
+    /** The way the body faces while pick climbing: towards the wall. */
+    static float pickWallYaw() {
+        return (float) Math.toDegrees(Math.atan2(-wallDirPick.x, wallDirPick.z));
     }
 
     static boolean isSliding() {

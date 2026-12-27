@@ -24,7 +24,6 @@ import java.util.function.Supplier;
  * the pose in the same order as HumanoidModelMixin, FbaniPlayback and SlideAnimation do for a real one.
  */
 final class MenuPlayer {
-    private static final float DEG = (float) (Math.PI / 180.0);
     /** Model units (16 pixels) in a block, for a player drawn at 0.9375 size. */
     static final float UNITS = 1.0F / 0.9375F;
     private static final float HIP = 0.7F;

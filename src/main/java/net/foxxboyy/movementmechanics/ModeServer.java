@@ -43,7 +43,7 @@ public class ModeServer {
             } else {
                 DISABLED.add(id);
             }
-            if (packet.resetFall() && (Config.doubleJump() || Config.PARACHUTE_ENABLED.get())) {
+            if (packet.resetFall() && Config.doubleJump()) {
                 player.resetFallDistance();
             }
         }

@@ -67,7 +67,8 @@ public class Keys {
         boolean swap = inWorld && mc.player != null && SlideClient.isEnabled()
                 && !mc.player.getAbilities().flying && Config.mode() != MovementMode.VANILLA;
 
-        String wanted = swap ? Config.mode().key + "-swapped" : OWN;
+        // The number discards layouts saved by earlier versions, which could hold unswapped keys
+        String wanted = swap ? Config.mode().key + "-swapped2" : OWN;
 
         if (saved == null) {
             load();

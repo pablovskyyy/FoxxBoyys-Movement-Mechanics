@@ -26,12 +26,10 @@ final class ModePresets {
         put(PlayerClasses.TF2Class.SCOUT, "doubleJumpEnabled", true);
         put(PlayerClasses.TF2Class.SCOUT, "airSteer", 0.1);
         put(PlayerClasses.TF2Class.SOLDIER, "doubleJumpEnabled", false);
-        put(PlayerClasses.TF2Class.SOLDIER, "parachuteEnabled", true);
         put(PlayerClasses.TF2Class.SOLDIER, "airSteer", 0.12);
         put(PlayerClasses.TF2Class.PYRO, "doubleJumpEnabled", false);
         put(PlayerClasses.TF2Class.PYRO, "airSteer", 0.1);
         put(PlayerClasses.TF2Class.DEMOMAN, "doubleJumpEnabled", false);
-        put(PlayerClasses.TF2Class.DEMOMAN, "parachuteEnabled", true);
         put(PlayerClasses.TF2Class.DEMOMAN, "airSteer", 0.12);
         put(PlayerClasses.TF2Class.HEAVY, "doubleJumpEnabled", false);
         put(PlayerClasses.TF2Class.HEAVY, "bunnyHop", false);
@@ -78,7 +76,6 @@ final class ModePresets {
         put(MovementMode.VANILLA, "slowMoEnabled", false);
         put(MovementMode.VANILLA, "proneEnabled", false);
         put(MovementMode.VANILLA, "mantleEnabled", false);
-        put(MovementMode.VANILLA, "parachuteEnabled", false);
         put(MovementMode.VANILLA, "doubleJumpEnabled", false);
         put(MovementMode.VANILLA, "bunnyHop", false);
         put(MovementMode.VANILLA, "airControlNormalJumps", false);
@@ -117,7 +114,6 @@ final class ModePresets {
 
         put(MovementMode.SPIDERMAN, "proneEnabled", true);
         put(MovementMode.SPIDERMAN, "mantleEnabled", true);
-        put(MovementMode.SPIDERMAN, "parachuteEnabled", true);
         put(MovementMode.SPIDERMAN, "mantleHeight", 1.6);
 
         put(MovementMode.REALISTIC, "autoSprint", false);
@@ -140,7 +136,6 @@ final class ModePresets {
         put(MovementMode.REALISTIC, "slideRequiresGround", true);
         put(MovementMode.REALISTIC, "proneEnabled", true);
         put(MovementMode.REALISTIC, "mantleEnabled", true);
-        put(MovementMode.REALISTIC, "parachuteEnabled", true);
         put(MovementMode.REALISTIC, "mantleHeight", 1.6);
         put(MovementMode.REALISTIC, "startSpeed", 0.2);
         put(MovementMode.REALISTIC, "boostAdd", 0.1);

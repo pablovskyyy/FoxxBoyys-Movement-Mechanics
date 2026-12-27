@@ -233,29 +233,40 @@ final class FbaniScreens {
                 }
             }
             int count = shownTiles.size();
-            int columns = Math.max(1, Math.min(6, (width - 16) / 74));
-            int rows = Math.max(1, (height - 82) / 78);
+            // Six by three, with shorter tiles on a low window
+            int columns = Math.max(1, Math.min(6, (width - 16) / 62));
+            int rows = 3;
+            int pitch = Math.max(36, Math.min(62, (height - 66) / rows));
             int size = columns * rows;
             int pages = Math.max(1, (count + size - 1) / size);
             page = Math.min(page, pages - 1);
-            int left = (width - columns * 74 + 4) / 2;
+            int left = (width - columns * 62 + 4) / 2;
             for (int i = 0; i < size && page * size + i < count; i++) {
                 int index = shownTiles.get(page * size + i);
-                int x = left + i % columns * 74;
-                int y = 38 + i / columns * 78;
+                int x = left + i % columns * 62;
+                int y = 38 + i / columns * pitch;
                 if (inside != null) {
                     AnimationImport.Imported one = inside.get(index);
-                    addRenderableWidget(new Tile(x, y, FbaniChoices.withoutExtension(one.name()),
+                    addRenderableWidget(new Tile(x, y, pitch - 4, FbaniChoices.withoutExtension(one.name()),
                             one::animation, () -> convert(one)))
                             .active = taken == null || !taken.test(one.animation());
                     continue;
                 }
                 Path file = index < 0 ? null : files.get(index);
-                Button button = addRenderableWidget(new Tile(x, y, file == null ? "Default"
+                Button button = addRenderableWidget(new Tile(x, y, pitch - 4, file == null ? "Default"
                         : FbaniChoices.withoutExtension(file.getFileName().toString()),
                         () -> file == null ? fallback : shown(file), () -> pick(file)));
                 button.active = file == null || taken == null || !usedUp.computeIfAbsent(file, this::usedUp);
             }
+            add(width / 2 + 84, 16, 56, "Folder", () -> {
+                try {
+                    Path folder = AnimationEditorScreen.saveFolder();
+                    java.nio.file.Files.createDirectories(folder);
+                    net.minecraft.Util.getPlatform().openFile(folder.toFile());
+                } catch (IOException e) {
+                    error = "Can't open the folder";
+                }
+            });
             if (page > 0) {
                 add(width / 2 - 100, height - 28, 30, "<", () -> {
                     page--;
@@ -307,8 +318,9 @@ final class FbaniScreens {
         private class Tile extends Button {
             private final java.util.function.Supplier<FbaniAnimation> animation;
 
-            Tile(int x, int y, String name, java.util.function.Supplier<FbaniAnimation> animation, Runnable action) {
-                super(x, y, 70, 74, Component.literal(name), b -> action.run(), DEFAULT_NARRATION);
+            Tile(int x, int y, int tall, String name, java.util.function.Supplier<FbaniAnimation> animation,
+                    Runnable action) {
+                super(x, y, 58, tall, Component.literal(name), b -> action.run(), DEFAULT_NARRATION);
                 this.animation = animation;
             }
 
@@ -317,7 +329,8 @@ final class FbaniScreens {
                 graphics.fill(getX(), getY(), getX() + width, getY() + height,
                         active && isHoveredOrFocused() ? 0xC0303030 : 0x90000000);
                 RainbowMenus.paint(graphics, this);
-                preview.draw(graphics, animation.get(), null, getX() + width / 2, getY() + 32, 24.0F);
+                preview.draw(graphics, animation.get(), null, getX() + width / 2,
+                        getY() + Math.round((height - 14) * 0.53F), (height - 14) * 0.4F);
                 renderScrollingString(graphics, Minecraft.getInstance().font, getMessage(), getX() + 3,
                         getY() + height - 13, getX() + width - 3, getY() + height - 2, active ? 0xFFFFFF : 0x777777);
             }

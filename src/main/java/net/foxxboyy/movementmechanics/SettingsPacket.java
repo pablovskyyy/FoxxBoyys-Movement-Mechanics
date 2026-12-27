@@ -38,7 +38,6 @@ public record SettingsPacket(int action, int mode, int feature, boolean on) impl
             new Feature("Step up ledges", Config.LEDGE_STEP_ENABLED),
             new Feature("Crawling", Config.PRONE_ENABLED),
             new Feature("Double jump", Config.DOUBLE_JUMP_ENABLED),
-            new Feature("Parachute", Config.PARACHUTE_ENABLED),
             new Feature("Bunny hop", Config.BUNNY_HOP),
             new Feature("Air strafing", Config.STRAFE_GAIN_ENABLED),
             new Feature("Air steering", Config.AIR_STEER_ENABLED),

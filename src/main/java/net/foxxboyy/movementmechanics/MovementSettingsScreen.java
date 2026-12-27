@@ -36,8 +36,9 @@ final class MovementSettingsScreen extends Screen {
             new Effect("Falling lag", "The camera trails behind while falling",
                     ClientConfig.CAMERA_FALL_LAG, 0.6));
 
+    /** The mod's own logo, registered as a texture the first time it is drawn. */
     private static final ResourceLocation LOGO = ResourceLocation.fromNamespaceAndPath(
-            FoxxBoyysMovementMechanics.MODID, "textures/gui/movementmechanicstitle.png");
+            FoxxBoyysMovementMechanics.MODID, "mod_logo");
 
     private MenuStunts stunts;
     private int logoWidth;
@@ -356,13 +357,19 @@ final class MovementSettingsScreen extends Screen {
     /** False if the picture is missing. It keeps its own proportions at any size. */
     private boolean drawLogo(GuiGraphics graphics) {
         if (logoWidth == 0) {
-            var found = minecraft.getResourceManager().getResource(LOGO);
-            if (found.isEmpty()) {
+            // The logoFile named in neoforge.mods.toml, which lies at the top of src/main/resources
+            var mod = net.neoforged.fml.ModList.get().getModFileById(FoxxBoyysMovementMechanics.MODID);
+            var file = net.neoforged.fml.ModList.get().getModContainerById(FoxxBoyysMovementMechanics.MODID)
+                    .flatMap(container -> container.getModInfo().getLogoFile());
+            if (mod == null || file.isEmpty()) {
                 return false;
             }
-            try (var in = found.get().open(); var image = com.mojang.blaze3d.platform.NativeImage.read(in)) {
+            try (var in = java.nio.file.Files.newInputStream(mod.getFile().findResource(file.get()))) {
+                var image = com.mojang.blaze3d.platform.NativeImage.read(in);
                 logoWidth = image.getWidth();
                 logoHeight = image.getHeight();
+                minecraft.getTextureManager().register(LOGO,
+                        new net.minecraft.client.renderer.texture.DynamicTexture(image));
             } catch (java.io.IOException e) {
                 return false;
             }

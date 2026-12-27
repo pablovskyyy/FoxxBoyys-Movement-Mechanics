@@ -31,6 +31,7 @@ final class EmoteWheelScreen extends Screen {
     private PlayerModel<LivingEntity> model;
     private ModelPart[] parts;
     private RenderType skin;
+    private PlayerSkin shownSkin;
     private int hovered = -1;
     /** When closing began, or -1 while open. */
     private long closing = -1L;
@@ -43,14 +44,7 @@ final class EmoteWheelScreen extends Screen {
     @Override
     protected void init() {
         Minecraft mc = Minecraft.getInstance();
-        PlayerSkin playerSkin = mc.getSkinManager().getInsecureSkin(mc.getGameProfile());
-        boolean slim = playerSkin.model() == PlayerSkin.Model.SLIM;
-        model = new PlayerModel<>(mc.getEntityModels()
-                .bakeLayer(slim ? ModelLayers.PLAYER_SLIM : ModelLayers.PLAYER), slim);
-        model.young = false;
-        skin = RenderType.entityTranslucent(playerSkin.texture());
-        parts = new ModelPart[]{model.head, model.body, model.rightArm, model.leftArm,
-                model.rightLeg, model.leftLeg};
+        refreshSkin();
     }
 
     /** Starts the fade out. The screen goes once it has finished. */
@@ -232,6 +226,7 @@ final class EmoteWheelScreen extends Screen {
         int length = animation.lastTick();
         animation.sample(length == 0 ? 0.0F : animation.looped(net.minecraft.Util.getMillis() / 50.0F * animation.speed),
                 pose);
+        refreshSkin();
         for (int i = 0; i < parts.length; i++) {
             FbaniRig.place(parts[i], i, pose, 0.0F, 0.0F);
             parts[i].x = FbaniRig.POSITION.x;
@@ -305,4 +300,21 @@ final class EmoteWheelScreen extends Screen {
         }
         return super.keyPressed(key, scanCode, modifiers);
     }
+    /** Your skin can finish downloading after this is made, so look again before every draw. */
+    private void refreshSkin() {
+        Minecraft mc = Minecraft.getInstance();
+        PlayerSkin playerSkin = mc.getSkinManager().getInsecureSkin(mc.getGameProfile());
+        if (playerSkin.equals(shownSkin)) {
+            return;
+        }
+        shownSkin = playerSkin;
+        boolean slim = playerSkin.model() == PlayerSkin.Model.SLIM;
+        model = new PlayerModel<>(mc.getEntityModels()
+                .bakeLayer(slim ? ModelLayers.PLAYER_SLIM : ModelLayers.PLAYER), slim);
+        model.young = false;
+        skin = RenderType.entityTranslucent(playerSkin.texture());
+        parts = new ModelPart[]{model.head, model.body, model.rightArm, model.leftArm,
+                model.rightLeg, model.leftLeg};
+    }
+
 }

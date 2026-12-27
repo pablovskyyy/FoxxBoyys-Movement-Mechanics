@@ -307,7 +307,12 @@ public class HumanoidModelMixin {
             return;
         }
 
-        head.yRot = coverHeadYaw(player, headYaw, age);
+        // The inventory preview and the world draw this player in the same frame with different
+        // head angles, so sharing the eased value between them jitters. Skip easing in menus.
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        head.yRot = player == mc.player && mc.screen != null
+                ? Mth.clamp(Mth.wrapDegrees(headYaw) * Mth.DEG_TO_RAD, -1.3F, 1.3F)
+                : coverHeadYaw(player, headYaw, age);
         float shuffle = Mth.sin(limbSwing * 1.5F) * Math.min(1.0F, limbSwingAmount * 4.0F) * 0.2F;
         if (cover.kind() == CoverPacket.LOW) {
             crouchAt(22.0F, 1.0F);
@@ -378,18 +383,6 @@ public class HumanoidModelMixin {
         leg.y = y;
         leg.z = z;
         leg.xRot = angle;
-    }
-
-    @Unique
-    private void coverPeek(float eyes) {
-        float lean = 0.35F;
-
-        float hips = Mth.clamp(28.0F - eyes * 17.07F + 12.0F * Mth.cos(lean), 12.0F, 22.0F);
-        crouchAt(hips, lean);
-
-        float fold = (float) Math.acos(Mth.clamp((24.0F - hips) / 12.0F, 0.0F, 1.0F));
-        tuckLeg(rightLeg, hips, 2.0F, -fold);
-        tuckLeg(leftLeg, hips, 2.0F, fold);
     }
 
     @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
@@ -825,6 +818,38 @@ public class HumanoidModelMixin {
             fadedParts = new ModelPart[]{head, body, rightArm, leftArm, rightLeg, leftLeg};
         }
         return fadedParts;
+    }
+
+    // Declared before the crossfade, so starting and ending an emote eases the shift too
+    @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
+    private void groundEmote(LivingEntity entity, float limbSwing, float limbSwingAmount,
+                             float age, float headYaw, float headPitch, CallbackInfo ci) {
+        if (!(entity instanceof Player player) || age == 0.0F
+                || net.foxxboyy.movementmechanics.EmotePacket.playing(player.getUUID()) == null) {
+            return;
+        }
+        // Lowest corner of the torso's bottom face. Y points down, and the ground is at 24
+        Quaternionf turn = new Quaternionf().rotationZYX(body.zRot, body.yRot, body.xRot);
+        float lowest = -Float.MAX_VALUE;
+        for (float x : new float[]{-4.0F, 4.0F}) {
+            for (float z : new float[]{-2.0F, 2.0F}) {
+                lowest = Math.max(lowest, body.y + turn.transform(new Vector3f(x, 12.0F, z)).y);
+            }
+        }
+        // A leg that is close to straight down means standing, so leave the pose where it is.
+        // 1 is straight down, 0 is flat. Fades out between 45 and 30 degrees to avoid popping
+        float straight = -1.0F;
+        for (ModelPart leg : new ModelPart[]{rightLeg, leftLeg}) {
+            Quaternionf angle = new Quaternionf().rotationZYX(leg.zRot, leg.yRot, leg.xRot);
+            straight = Math.max(straight, angle.transform(new Vector3f(0.0F, 1.0F, 0.0F)).y);
+        }
+        float weight = 1.0F - Mth.clamp((straight - 0.707F) / (0.866F - 0.707F), 0.0F, 1.0F);
+        float shift = (24.0F - lowest) * weight;
+        for (ModelPart part : fadedParts()) {
+            part.y += shift;
+        }
+        hat.copyFrom(head);
+        limbsMoved = true;
     }
 
     @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))

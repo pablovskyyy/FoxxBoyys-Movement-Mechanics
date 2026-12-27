@@ -264,6 +264,9 @@ final class AnimationImport {
                 if (id == 0) {
                     return movement(buf.slice(buf.position(), size), version);
                 }
+                if (id == NEW_MOVEMENT) {
+                    return newMovement(buf.slice(buf.position(), size), version);
+                }
                 buf.position(buf.position() + size);
             }
             throw new IOException("No movement in the file");
@@ -331,6 +334,119 @@ final class AnimationImport {
             }
         }
         return source;
+    }
+
+    // ---------------------------------------------------------------- newer .emotecraft
+
+    private static final byte NEW_MOVEMENT = (byte) 0x99;
+
+    /**
+     * The movement as newer Emotecraft versions save it (PlayerAnimationLibrary, versions 1 to 5).
+     * It is turned into the older format's axes, which the rest of this class works in.
+     */
+    private static Source newMovement(ByteBuffer buf, int version) throws IOException {
+        if (version < 1 || version > 5) {
+            throw new IOException("This .emotecraft version isn't supported");
+        }
+        buf.getInt(); // the tick it was sent at
+        float length = finite(buf.getFloat());
+        Source source = new Source();
+        source.end = length;
+        if (buf.get() != 0 && buf.get() == 0) { // plays again, and doesn't just hold the last frame
+            source.wraps = true;
+            source.start = Math.max(0, Math.min(length, finite(buf.getFloat())));
+            source.end = length + 1;
+        }
+        buf.get(); // format
+        buf.getFloat(); // begin tick
+        buf.getFloat(); // end tick
+        if (version > 1) {
+            buf.get(); // bend carries to other parts
+            buf.get(); // ease before, already applied to the keys
+        }
+        buf.position(buf.position() + 16); // id
+
+        int bones = varInt(buf);
+        for (int b = 0; b < bones; b++) {
+            String part = camel(text(buf));
+            boolean body = part.equals("body");
+            float[] def = new float[3];
+            int known = java.util.Arrays.asList(NAMES).indexOf(part);
+            if (known >= 0) {
+                def = REST[known];
+            }
+            // Rotation, position and scale on three axes each, then bend
+            for (int t = 0; t < 10; t++) {
+                int keys = varInt(buf);
+                float time = 0;
+                for (int k = 0; k < keys; k++) {
+                    time += finite(buf.getFloat());
+                    float value = constant(buf);
+                    int easing = buf.get();
+                    int arguments = varInt(buf);
+                    boolean flat = true;
+                    for (int a = 0; a < arguments; a++) {
+                        float argument = constant(buf);
+                        flat &= a % 2 != 0 || argument == 0; // the handles' heights
+                    }
+                    DoubleUnaryOperator ease = easing == 38
+                            ? (flat ? x -> x * x * (3 - 2 * x) : LINEAR)
+                            : ease(easeName(easing));
+                    if (t >= 6 && t <= 8) {
+                        continue; // scale
+                    }
+                    int channel;
+                    if (t == 9) {
+                        channel = BEND;
+                    } else if (t < 3) {
+                        channel = 3 + t;
+                        if (body && t < 2) {
+                            value = -value;
+                        }
+                    } else {
+                        channel = t - 3;
+                        if (body) {
+                            value = (channel == 0 ? -value : value) / 16.0F;
+                        } else {
+                            value = (channel == 1 ? -value : value) + def[channel];
+                        }
+                    }
+                    Point point = new Point(time, value, value);
+                    point.easeIn = ease;
+                    source.add(part, channel, point);
+                }
+            }
+        }
+        return source;
+    }
+
+    private static int varInt(ByteBuffer buf) throws IOException {
+        int result = 0;
+        for (int shift = 0; shift < 32; shift += 7) {
+            int next = buf.get();
+            result |= (next & 0x7F) << shift;
+            if ((next & 0x80) == 0) {
+                if (result < 0 || result > buf.capacity()) {
+                    break;
+                }
+                return result;
+            }
+        }
+        throw new IOException("Damaged .emotecraft file");
+    }
+
+    private static String text(ByteBuffer buf) throws IOException {
+        byte[] bytes = new byte[varInt(buf)];
+        buf.get(bytes);
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    /** A value written as an expression; only plain numbers are read. */
+    private static float constant(ByteBuffer buf) throws IOException {
+        if (varInt(buf) != 1 || buf.get() != 5) {
+            throw new IOException("This emote uses Molang expressions");
+        }
+        return finite(buf.getFloat());
     }
 
     // ---------------------------------------------------------------- Bedrock / GeckoLib
@@ -528,10 +644,19 @@ final class AnimationImport {
             float[] rest = REST[part];
             Vector3f at = new Vector3f(value(source, name, 0, rest[0], time),
                     value(source, name, 1, rest[1], time), value(source, name, 2, rest[2], time));
-            whole.transform(at.sub(hips)).add(hips).add(shift);
-            Quaternionf turn = new Quaternionf(whole).mul(new Quaternionf().rotationZYX(
+            Quaternionf own = new Quaternionf().rotationZYX(
                     value(source, name, 5, 0, time), value(source, name, 4, 0, time),
-                    value(source, name, 3, 0, time)));
+                    value(source, name, 3, 0, time));
+            // Newer emotes turn the upper body about the hips with a "waist" bone
+            if (part < 4 && source.parts.containsKey("waist")) {
+                Quaternionf waist = new Quaternionf().rotationZYX(value(source, "waist", 5, 0, time),
+                        value(source, "waist", 4, 0, time), value(source, "waist", 3, 0, time));
+                waist.transform(at.sub(hips)).add(hips).add(value(source, "waist", 0, 0, time),
+                        value(source, "waist", 1, 0, time), value(source, "waist", 2, 0, time));
+                waist.mul(own, own);
+            }
+            whole.transform(at.sub(hips)).add(hips).add(shift);
+            Quaternionf turn = new Quaternionf(whole).mul(own);
             // A limb here is one piece, so a bent one is laid where its lower half is: turned the
             // same way, and moved so the elbow or knee, and so the hand or foot, stay put
             float bend = part >= 2 ? value(source, name, BEND, 0, time) : 0;

@@ -462,10 +462,6 @@ public class AnimationEditorScreen extends Screen {
         mirror = !mirror;
     }
 
-    private void mirrorSelected() {
-        mirrorPart(selected);
-    }
-
     /** Copies a part onto its partner, unless the partner is selected and edited for itself. */
     private void mirrorPart(int part) {
         int other = FbaniAnimation.partner(part);

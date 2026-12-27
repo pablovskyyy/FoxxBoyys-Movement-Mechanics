@@ -263,7 +263,6 @@ public class Config {
     public static final BoolSetting PRONE_ENABLED;
     public static final DoubleSetting CRAWL_SPEED;
     public static final BoolSetting MANTLE_ENABLED;
-    public static final BoolSetting PARACHUTE_ENABLED;
     public static final BoolSetting DOUBLE_JUMP_ENABLED;
     public static final BoolSetting STRAFE_NEEDS_FORWARD;
     public static final BoolSetting BUNNY_HOP_NEEDS_TIMING;
@@ -271,8 +270,6 @@ public class Config {
     public static final IntSetting AIR_JUMPS;
     public static final DoubleSetting AIR_JUMP_HEIGHT;
     public static final DoubleSetting MANTLE_HEIGHT;
-    public static final DoubleSetting PARACHUTE_MIN_FALL;
-    public static final DoubleSetting PARACHUTE_FALL_SPEED;
     public static final DoubleSetting HAMMER_SPEED;
     public static final DoubleSetting BACKWARD_FRACTION;
     public static final DoubleSetting CROUCHED_FRACTION;
@@ -809,10 +806,6 @@ public class Config {
                 "Vaulting and climbing ledges (hold forward and jump)",
                 false);
 
-        PARACHUTE_ENABLED = bool("parachuteEnabled",
-                "Press jump during a long fall to open a parachute",
-                false);
-
         DOUBLE_JUMP_ENABLED = bool("doubleJumpEnabled",
                 "Jumping again in mid-air",
                 false);
@@ -841,14 +834,6 @@ public class Config {
         MANTLE_HEIGHT = dbl("mantleHeight",
                 "Highest ledge you can vault or climb, in blocks",
                 0.75, 3.0, 1.9);
-
-        PARACHUTE_MIN_FALL = dbl("parachuteMinFall",
-                "Blocks you must have fallen before the parachute can open",
-                3.0, 100.0, 8.0);
-
-        PARACHUTE_FALL_SPEED = dbl("parachuteFallSpeed",
-                "Sinking speed under a parachute (blocks per tick)",
-                0.05, 1.0, 0.25);
 
         HAMMER_SPEED = dbl("hammerSpeed",
                 "Team Fortress mode: running speed in Hammer units per second (300 = 100%)",

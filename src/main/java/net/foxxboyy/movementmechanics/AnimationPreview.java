@@ -17,20 +17,14 @@ import net.minecraft.world.entity.LivingEntity;
 final class AnimationPreview {
     private final float[] pose = new float[FbaniAnimation.POSE_SIZE];
     private final float[] under = new float[FbaniAnimation.POSE_SIZE];
-    private final PlayerModel<LivingEntity> model;
-    private final ModelPart[] parts;
-    private final RenderType skin;
+    private PlayerModel<LivingEntity> model;
+    private ModelPart[] parts;
+    private RenderType skin;
+    private PlayerSkin shownSkin;
 
     AnimationPreview() {
         Minecraft mc = Minecraft.getInstance();
-        PlayerSkin playerSkin = mc.getSkinManager().getInsecureSkin(mc.getGameProfile());
-        boolean slim = playerSkin.model() == PlayerSkin.Model.SLIM;
-        model = new PlayerModel<>(mc.getEntityModels()
-                .bakeLayer(slim ? ModelLayers.PLAYER_SLIM : ModelLayers.PLAYER), slim);
-        model.young = false;
-        skin = RenderType.entityTranslucent(playerSkin.texture());
-        parts = new ModelPart[]{model.head, model.body, model.rightArm, model.leftArm,
-                model.rightLeg, model.leftLeg};
+        refreshSkin();
     }
 
     private static void sample(FbaniAnimation animation, float[] out) {
@@ -69,7 +63,25 @@ final class AnimationPreview {
         stack.popPose();
     }
 
+    /** Your skin can finish downloading after this is made, so look again before every draw. */
+    private void refreshSkin() {
+        Minecraft mc = Minecraft.getInstance();
+        PlayerSkin playerSkin = mc.getSkinManager().getInsecureSkin(mc.getGameProfile());
+        if (playerSkin.equals(shownSkin)) {
+            return;
+        }
+        shownSkin = playerSkin;
+        boolean slim = playerSkin.model() == PlayerSkin.Model.SLIM;
+        model = new PlayerModel<>(mc.getEntityModels()
+                .bakeLayer(slim ? ModelLayers.PLAYER_SLIM : ModelLayers.PLAYER), slim);
+        model.young = false;
+        skin = RenderType.entityTranslucent(playerSkin.texture());
+        parts = new ModelPart[]{model.head, model.body, model.rightArm, model.leftArm,
+                model.rightLeg, model.leftLeg};
+    }
+
     private void applyPose() {
+        refreshSkin();
         for (int i = 0; i < parts.length; i++) {
             FbaniRig.place(parts[i], i, pose, 0.0F, 0.0F);
             parts[i].x = FbaniRig.POSITION.x;
